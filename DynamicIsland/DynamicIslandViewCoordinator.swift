@@ -83,8 +83,10 @@ class DynamicIslandViewCoordinator: ObservableObject {
     var pendingTabDirectionOverride: Bool?
     
     /// 面板打开时的默认页签。剪贴板管理器开着就进剪贴板，否则只能回暂存架。
+    /// 简约布局也带页签栏（见 NotchHeader），所以这里不再排除简约模式 —— 之前多了
+    /// 这个条件，开着简约布局的用户拿到的还是暂存架。
     static var defaultOpenView: NotchViews {
-        Defaults[.enableClipboardManager] && !Defaults[.enableMinimalisticUI] ? .clipboard : .shelf
+        Defaults[.enableClipboardManager] ? .clipboard : .shelf
     }
 
     @Published var currentView: NotchViews = DynamicIslandViewCoordinator.defaultOpenView {

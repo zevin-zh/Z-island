@@ -2561,20 +2561,21 @@ enum AirPodsListeningMode: Equatable {
     case conversationAwareness
     case off
 
-    /// HUD 上显示的聆听模式名称，用 Apple 官方中文说法（降噪 / 通透模式 / 自适应音频 / 对话感知 / 关闭）。
-    /// 直接写死中文，不走字符串目录——这几个 key 在 catalog 里只有韩语等译文，没有 zh-Hans。
+    /// HUD 上显示的聆听模式名称，走字符串目录：中文系统上是 Apple 官方说法
+    /// （降噪 / 通透模式 / 自适应音频 / 对话感知 / 关），其它语言各自取自己的译文。
+    /// 之前这里硬编码英文，中文界面就会冒出 "Noise Cancellation" 这种。
     var displayName: String {
         switch self {
         case .noiseCancellation:
-            return "Noise Cancellation"
+            return String(localized: "Noise Cancellation")
         case .transparency:
-            return "Transparency"
+            return String(localized: "Transparency")
         case .adaptive:
-            return "Adaptive Audio"
+            return String(localized: "Adaptive Audio")
         case .conversationAwareness:
-            return "Conversation Awareness"
+            return String(localized: "Conversation Awareness")
         case .off:
-            return "Off"
+            return String(localized: "Off")
         }
     }
 

@@ -676,6 +676,8 @@ struct ContentView: View {
     // MARK: - Private Methods
 
     private func openNotch() {
+        // 展开后就要能点、能滚动，把关闭态的忽略鼠标状态退掉。
+        NotchBridge.shared.window?.ignoresMouseEvents = false
         vm.open()
     }
 
@@ -1003,7 +1005,28 @@ struct ContentView: View {
         }
     }
 
+    /// 关闭态的窗口要“只在刘海上接收鼠标事件”。
+    ///
+    /// 面板窗口是 420×196、层级主菜单+3 的透明 NSPanel，关闭时也一直戳在
+    /// 屏幕顶部中间。整块区域都算这个窗口的话，菜单栏上落在 x∈[窗口左, 窗口右]
+    /// 的图标会收不到鼠标事件 —— 表现就是 ⌘ 拖拽菜单栏图标拖一点就弹回原位，
+    /// 菜单栏下面那圈空白也会吃掉点击。悬停展开靠的是全局鼠标监听，不依赖
+    /// 窗口命中，所以关闭态直接让窗口忽略鼠标是安全的；指针真的回到刘海上时
+    /// 再恢复，点击展开和拖文件进刘海都照旧。
+    private func syncClosedWindowHitTesting() {
+        guard let window = NotchBridge.shared.window else { return }
+        // 关掉“悬停展开”时点击是唯一的展开方式，这时不能让窗口忽略鼠标。
+        let hoverCanOpen = Defaults[.openNotchOnHover]
+        let overNotch = isMouseOverClosedNotchHitArea()
+        let shouldIgnore = vm.notchState == .closed && hoverCanOpen && !overNotch
+        guard window.ignoresMouseEvents != shouldIgnore else { return }
+        window.ignoresMouseEvents = shouldIgnore
+    }
+
+
     private func pollHover() {
+        syncClosedWindowHitTesting()
+
         // 先判文件拖拽：这里用 NSPasteboard(.drag) 全局检测，不依赖谁先收到
         // dragEntered。只要拖着文件靠近刘海，就把页面写死成暂存架。
         if handleFileDragIfNeeded() { return }
@@ -1044,6 +1067,8 @@ struct ContentView: View {
 
         if vm.notchState == .open && !shouldPreventAutoClose() {
             vm.close()
+            // 收起后立刻退回“只在刘海上接收鼠标”，不用等下一次鼠标移动。
+            syncClosedWindowHitTesting()
         }
     }
 
