@@ -460,10 +460,6 @@ enum SiriResponsivenessMode: String, CaseIterable, Identifiable, Defaults.Serial
 
 // AI Model types for screen assistant
 
-enum ColorExtractionMode: String, CaseIterable, Identifiable, Defaults.Serializable {
-    case legacy, vibrant
-    var id: Self { self }
-}
 
 enum LockScreenLiveActivityIconStyle: String, Defaults.Serializable {
     case lock
@@ -513,7 +509,6 @@ extension Defaults.Keys {
         // MARK: Appearance
         //static let alwaysShowTabs = Key<Bool>("alwaysShowTabs", default: true)
     static let showMirror = Key<Bool>("showMirror", default: false)
-    static let selectedCameraID = Key<String>("selectedCameraID", default: "")
     static let accentColor = Key<Color>("accentColor", default: Color.blue)
     static let enableShadow = Key<Bool>("enableShadow", default: true)
     static let cornerRadiusScaling = Key<Bool>("cornerRadiusScaling", default: true)
@@ -522,7 +517,6 @@ extension Defaults.Keys {
     static let customIdleAnimations = Key<[CustomIdleAnimation]>("customIdleAnimations", default: [])
     static let selectedIdleAnimation = Key<CustomIdleAnimation?>("selectedIdleAnimation", default: nil)
     static let animationTransformOverrides = Key<[String: AnimationTransformConfig]>("animationTransformOverrides", default: [:])
-    static let colorExtractionMode = Key<ColorExtractionMode>("colorExtractionMode", default: .vibrant)
     static let customAppIcons = Key<[CustomAppIcon]>("customAppIcons", default: [])
     static let selectedAppIconID = Key<String?>("selectedAppIconID", default: nil)
     

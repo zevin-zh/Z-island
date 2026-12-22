@@ -21,6 +21,32 @@ import AppKit
 import Darwin
 import os
 
+/// Poll cadence for the OSDUIHelper suppression watcher.
+///
+/// Scanning the process table is only urgent while a HUD interaction is fresh
+/// (a key press or a value change just woke the native helper). Once the burst
+/// window expires the watcher drops to a low-duty-cycle idle timer.
+enum SystemOSDSuppressionPolicy {
+    static let burstDurationNanos: UInt64 = 3_000_000_000
+    static let fastPollIntervalNanos: UInt64 = 150_000_000
+    static let settlePollIntervalNanos: UInt64 = 500_000_000
+    static let confirmPollIntervalNanos: UInt64 = 1_000_000_000
+    static let idlePollIntervalNanos: UInt64 = 10_000_000_000
+
+    static func isBurst(deadline: UInt64, now: UInt64) -> Bool {
+        now < deadline
+    }
+
+    static func pollIntervalNanos(hasHelper: Bool, stableChecks: Int, isBurst: Bool) -> UInt64 {
+        guard isBurst else { return idlePollIntervalNanos }
+        if !hasHelper { return fastPollIntervalNanos }
+        if stableChecks < 5 { return fastPollIntervalNanos }
+        if stableChecks < 20 { return settlePollIntervalNanos }
+        return confirmPollIntervalNanos
+    }
+}
+
+
 class SystemOSDManager {
     private init() {}
 
@@ -38,6 +64,10 @@ class SystemOSDManager {
         // settings state. HUD style switches update several Defaults in quick
         // succession, so those transitions must not race each other.
         var transitionGeneration: UInt64 = 0
+
+        // Monotonic deadline until which the watcher polls at HUD-interaction
+        // cadence. Set by suppression events instead of polling fast forever.
+        var fastPollDeadline: UInt64 = 0
         // Coalesces immediate suppression requests from a key event and its
         // resulting system-value notification.
         var immediateSuppressionInFlight = false
@@ -230,6 +260,8 @@ class SystemOSDManager {
     /// (brightness's private APIs never do), and the watcher can lose that race.
     /// No-op unless suppression is active.
     public static func suppressNativeOSDNow() {
+        armSuppressionBurst()
+
         let generation = suppressionState.withLock { state -> UInt64? in
             guard state.active, !state.immediateSuppressionInFlight else { return nil }
             state.immediateSuppressionInFlight = true
@@ -368,20 +400,28 @@ class SystemOSDManager {
         }
     }
 
-    /// Background loop that catches OSDUIHelper respawns. macOS exits the
-    /// helper after a short idle period (JETSAM_REASON_MEMORY_IDLE_EXIT) and
-    /// launchd spins up a brand-new process on the next volume/brightness
-    /// keypress — that fresh PID renders the native OSD before any one-shot
-    /// SIGSTOP can hit it. Polls at 150ms while catching a new PID, then backs
-    /// off when the helper stays suspended.
+    /// Background loop that catches OSDUIHelper respawns while suppression is
+    /// active. macOS exits the helper after a short idle period
+    /// (JETSAM_REASON_MEMORY_IDLE_EXIT) and launchd spins up a brand-new process
+    /// on the next volume/brightness keypress — that fresh PID renders the
+    /// native OSD before any one-shot SIGSTOP can hit it. Polls fast during the
+    /// short burst after a HUD interaction, then drops to a low-duty-cycle idle
+    /// timer rather than scanning the process table every 150ms–1s forever.
     ///
     /// The loop exits immediately when the Mac sleeps (systemSleeping == true)
     /// and is restarted by handleSystemWake() when the machine wakes up again.
     /// This prevents the ~192,000 pgrep subprocess spawns that would otherwise
     /// accumulate over an 8-hour sleep and exhaust the process table / fd limits.
     private static func startSuppressionWatcher() {
+        let startedAt = DispatchTime.now().uptimeNanoseconds
         let newTask = Task.detached(priority: .background) {
             var stableChecks = 0
+            suppressionState.withLock { state in
+                let deadline = startedAt &+ SystemOSDSuppressionPolicy.burstDurationNanos
+                if deadline > state.fastPollDeadline {
+                    state.fastPollDeadline = deadline
+                }
+            }
             while !Task.isCancelled {
                 // Pause the watcher entirely while the system is asleep.
                 // handleSystemWake() will cancel this task and spawn a fresh one.
@@ -392,28 +432,41 @@ class SystemOSDManager {
                     continue
                 }
 
+                let now = DispatchTime.now().uptimeNanoseconds
+                let (active, deadline) = suppressionState.withLock {
+                    ($0.active, $0.fastPollDeadline)
+                }
+                guard active else { return }
+                let isBurst = SystemOSDSuppressionPolicy.isBurst(deadline: deadline, now: now)
+
                 let currentPID = osduiHelperPID()
                 let lastPID = suppressionState.withLock { $0.lastSuspendedPID }
 
                 if let pid = currentPID, pid != lastPID {
                     suspendOSDUIHelper()
-                    suppressionState.withLock { $0.lastSuspendedPID = pid }
+                    suppressionState.withLock { state in
+                        state.lastSuspendedPID = pid
+                        let deadline = DispatchTime.now().uptimeNanoseconds &+ SystemOSDSuppressionPolicy.burstDurationNanos
+                        if deadline > state.fastPollDeadline {
+                            state.fastPollDeadline = deadline
+                        }
+                    }
                     stableChecks = 0
-                    try? await Task.sleep(nanoseconds: 150_000_000) // 150ms
+                    let interval = SystemOSDSuppressionPolicy.pollIntervalNanos(
+                        hasHelper: true,
+                        stableChecks: stableChecks,
+                        isBurst: true
+                    )
+                    try? await Task.sleep(nanoseconds: interval)
                     continue
                 }
 
                 stableChecks += 1
-                let intervalNs: UInt64
-                if currentPID == nil {
-                    intervalNs = 1_000_000_000 // 1s — helper not running
-                } else if stableChecks < 5 {
-                    intervalNs = 150_000_000 // 150ms — confirm suspend stuck
-                } else if stableChecks < 20 {
-                    intervalNs = 500_000_000 // 500ms
-                } else {
-                    intervalNs = 1_000_000_000 // 1s — steady state
-                }
+                let intervalNs = SystemOSDSuppressionPolicy.pollIntervalNanos(
+                    hasHelper: currentPID != nil,
+                    stableChecks: stableChecks,
+                    isBurst: isBurst
+                )
                 try? await Task.sleep(nanoseconds: intervalNs)
             }
         }
@@ -426,6 +479,24 @@ class SystemOSDManager {
         previous?.cancel()
     }
 
+    /// Extends (and, after an idle gap, restarts) the watcher's fast burst for
+    /// an actual HUD interaction. No-op unless suppression is active.
+    private static func armSuppressionBurst() {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let shouldRestart = suppressionState.withLock { state -> Bool in
+            guard state.active else { return false }
+            let wasIdle = now >= state.fastPollDeadline
+            let deadline = now &+ SystemOSDSuppressionPolicy.burstDurationNanos
+            if deadline > state.fastPollDeadline {
+                state.fastPollDeadline = deadline
+            }
+            return wasIdle
+        }
+        if shouldRestart {
+            startSuppressionWatcher()
+        }
+    }
+
     /// Cancels the suppression watcher. Returns the cancelled task so callers
     /// that must not race it (e.g. termination) can wait for it to fully exit.
     @discardableResult
@@ -434,6 +505,7 @@ class SystemOSDManager {
             let prior = state.task
             state.task = nil
             state.lastSuspendedPID = -1
+            state.fastPollDeadline = 0
             return prior
         }
         previous?.cancel()

@@ -60,4 +60,46 @@ final class SystemHUDPlacementTests: XCTestCase {
             )
         }
     }
+
+
+    /// 交互结束后，watcher 只能低频空转，不再按 150ms–1s 一直扫进程表。
+    func testSuppressionWatcherIdlesOutsideBurst() {
+        let idle = SystemOSDSuppressionPolicy.idlePollIntervalNanos
+        XCTAssertEqual(idle, 10_000_000_000)
+        XCTAssertGreaterThanOrEqual(idle, 10 * SystemOSDSuppressionPolicy.confirmPollIntervalNanos)
+        XCTAssertEqual(
+            SystemOSDSuppressionPolicy.pollIntervalNanos(hasHelper: true, stableChecks: 50, isBurst: false),
+            idle
+        )
+        XCTAssertEqual(
+            SystemOSDSuppressionPolicy.pollIntervalNanos(hasHelper: false, stableChecks: 0, isBurst: false),
+            idle
+        )
+    }
+
+    /// 刚发生 HUD 交互时仍保持原有的快速轮询，保证原生 OSD 被及时 SIGSTOP。
+    func testSuppressionWatcherPollsFastDuringBurst() {
+        XCTAssertEqual(
+            SystemOSDSuppressionPolicy.pollIntervalNanos(hasHelper: false, stableChecks: 0, isBurst: true),
+            SystemOSDSuppressionPolicy.fastPollIntervalNanos
+        )
+        XCTAssertEqual(
+            SystemOSDSuppressionPolicy.pollIntervalNanos(hasHelper: true, stableChecks: 4, isBurst: true),
+            SystemOSDSuppressionPolicy.fastPollIntervalNanos
+        )
+        XCTAssertEqual(
+            SystemOSDSuppressionPolicy.pollIntervalNanos(hasHelper: true, stableChecks: 5, isBurst: true),
+            SystemOSDSuppressionPolicy.settlePollIntervalNanos
+        )
+        XCTAssertEqual(
+            SystemOSDSuppressionPolicy.pollIntervalNanos(hasHelper: true, stableChecks: 20, isBurst: true),
+            SystemOSDSuppressionPolicy.confirmPollIntervalNanos
+        )
+    }
+
+    func testBurstWindowEndsAtDeadline() {
+        XCTAssertTrue(SystemOSDSuppressionPolicy.isBurst(deadline: 101, now: 100))
+        XCTAssertFalse(SystemOSDSuppressionPolicy.isBurst(deadline: 100, now: 100))
+        XCTAssertFalse(SystemOSDSuppressionPolicy.isBurst(deadline: 100, now: 101))
+    }
 }

@@ -68,9 +68,8 @@ struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var kind: ShelfItemKind
     var isTemporary: Bool
-    // Cached display name and icon to avoid blocking on bookmark resolution
+    // Cached display name to avoid blocking on bookmark resolution
     var cachedDisplayName: String?
-    var cachedIconData: Data?
     /// File path captured at drop time. Lets dedup (`identityKey`) and drag-out
     /// get a URL without resolving the bookmark — i.e. without
     /// disk I/O on the main actor. Absent from pre-existing `items.json` files
@@ -81,12 +80,11 @@ struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
     /// the bookmark-resolution fallback uses — otherwise the same file yields
     /// two different identity keys and dedup misses.
     var cachedPath: String?
-    init(id: UUID = UUID(), kind: ShelfItemKind, isTemporary: Bool = false, cachedDisplayName: String? = nil, cachedIconData: Data? = nil, cachedPath: String? = nil) {
+    init(id: UUID = UUID(), kind: ShelfItemKind, isTemporary: Bool = false, cachedDisplayName: String? = nil, cachedPath: String? = nil) {
         self.id = id
         self.kind = kind
         self.isTemporary = isTemporary
         self.cachedDisplayName = cachedDisplayName
-        self.cachedIconData = cachedIconData
         self.cachedPath = cachedPath
     }
     
@@ -124,9 +122,6 @@ struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
     }
     
     var icon: NSImage {
-        if let cachedData = cachedIconData, let cachedImage = NSImage(data: cachedData) {
-            return cachedImage
-        }
         guard case .file = kind else {
             return Self.thumbnailSymbolImage(systemName: kind.iconSymbolName) ?? NSImage()
         }
@@ -190,9 +185,6 @@ struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
     }
     
     func loadIcon() async -> NSImage {
-        if let cachedData = cachedIconData, let cachedImage = NSImage(data: cachedData) {
-            return cachedImage
-        }
         guard case .file(let bookmarkData) = kind else {
             return Self.thumbnailSymbolImage(systemName: kind.iconSymbolName) ?? NSImage()
         }

@@ -249,6 +249,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // synchronously here so it is never left frozen. (See issue #568.)
         SystemOSDManager.resumeOSDUIHelperForTermination()
 
+        // 暂存架写入有防抖窗口，退出前落到磁盘，避免最后一次改动丢在内存里。
+        ShelfPersistenceService.shared.flush()
+
         // Cancel any pending window size updates
         windowSizeUpdateWorkItem?.cancel()
         NotificationCenter.default.removeObserver(self)
