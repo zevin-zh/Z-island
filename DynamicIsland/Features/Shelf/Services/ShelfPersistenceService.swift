@@ -136,13 +136,16 @@ final class ShelfPersistenceService {
 
     private func flushLocked() {
         guard let items = pendingItems else { return }
-        pendingItems = nil
         do {
             let data = try encoder.encode(items)
             // Skip writes when the persisted bytes would not change at all.
-            guard data != lastSavedData else { return }
+            guard data != lastSavedData else {
+                pendingItems = nil
+                return
+            }
             try data.write(to: fileURL, options: Data.WritingOptions.atomic)
             lastSavedData = data
+            pendingItems = nil
         } catch {
             print("Failed to save shelf items: \(error.localizedDescription)")
         }

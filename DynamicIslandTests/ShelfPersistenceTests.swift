@@ -40,23 +40,36 @@ final class ShelfPersistenceTests: XCTestCase {
         XCTAssertEqual(json[0]["cachedDisplayName"] as? String, "Hello")
     }
 
+    private func waitUntil(
+        timeout: TimeInterval = 5,
+        _ condition: @escaping () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline {
+                XCTFail("等待条件超时")
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
     func testRapidSavesCoalesceToLatestSnapshot() async throws {
         let (directory, fileURL) = try makeTemporaryFileURL()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let service = ShelfPersistenceService(fileURL: fileURL, debounceInterval: 0.35)
+        let service = ShelfPersistenceService(fileURL: fileURL, debounceInterval: 1.0)
         let first = ShelfItem(kind: .text(string: "first"))
         let second = ShelfItem(kind: .text(string: "second"))
 
         service.save([first])
         service.save([second])
 
-        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertTrue(service.load().isEmpty, "防抖窗口内不应已经落盘")
 
-        try await Task.sleep(nanoseconds: 500_000_000)
-        let loaded = service.load()
-        XCTAssertEqual(loaded.map(\.displayName), ["second"])
+        try await waitUntil {
+            service.load().map(\.displayName) == ["second"]
+        }
     }
 
     func testIdenticalSnapshotSkipsWrite() async throws {
@@ -66,8 +79,9 @@ final class ShelfPersistenceTests: XCTestCase {
         let service = ShelfPersistenceService(fileURL: fileURL, debounceInterval: 0.05)
         let item = ShelfItem(kind: .text(string: "same"))
         service.save([item])
-        try await Task.sleep(nanoseconds: 250_000_000)
-        XCTAssertEqual(service.load().map(\.displayName), ["same"])
+        try await waitUntil {
+            service.load().map(\.displayName) == ["same"]
+        }
 
         let oldDate = Date(timeIntervalSince1970: 978_307_200) // 2001-01-01
         try FileManager.default.setAttributes(
@@ -76,7 +90,8 @@ final class ShelfPersistenceTests: XCTestCase {
         )
 
         service.save([item])
-        try await Task.sleep(nanoseconds: 250_000_000)
+        service.flush()
+
         let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
         let modificationDate = try XCTUnwrap(attributes[.modificationDate] as? Date)
         XCTAssertEqual(
