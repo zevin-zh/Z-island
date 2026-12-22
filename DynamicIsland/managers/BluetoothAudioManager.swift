@@ -234,19 +234,31 @@ class BluetoothAudioManager: ObservableObject {
             }
         }
 
-        if Defaults[.showAirPodsListeningModeChanges] {
-            listeningModeLogObserver.start()
-        }
+        updateListeningModeLogObserver()
 
         Defaults.publisher(.showAirPodsListeningModeChanges, options: [])
-            .sink { [weak self] change in
-                if change.newValue {
-                    self?.listeningModeLogObserver.start()
-                } else {
-                    self?.listeningModeLogObserver.stop()
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.updateListeningModeLogObserver()
                 }
             }
             .store(in: &cancellables)
+    }
+
+    /// `log stream` 只在
+    /// 「用户开着监听模式提示」且「真有 AirPods 连着」时才值得跑。
+    ///
+    /// 以前是默认设置一开、app 启动就拉起一个常驻 `log stream` 子进程，没有耳机也照样
+    /// 全天候让 logd 按谓词扫所有日志、管道里一路送来匹配行。现在没有已连接 AirPods 就
+    /// 停掉，耳机接上再起，断开即停。
+    private func updateListeningModeLogObserver() {
+        let shouldRun = Defaults[.showAirPodsListeningModeChanges]
+            && connectedDevices.contains { $0.deviceType.isAirPods }
+        if shouldRun {
+            listeningModeLogObserver.start()
+        } else {
+            listeningModeLogObserver.stop()
+        }
     }
     
     /// 所有会阻塞的 IOBluetooth 查询都跑在这个队列上。
@@ -319,6 +331,7 @@ class BluetoothAudioManager: ObservableObject {
                 if !self.connectedDevices.isEmpty {
                     self.connectedDevices.removeAll()
                     self.isBluetoothAudioConnected = false
+                    self.updateListeningModeLogObserver()
                 }
                 return
             }
@@ -354,6 +367,7 @@ class BluetoothAudioManager: ObservableObject {
 
             self.connectedDevices = devices
             self.isBluetoothAudioConnected = !devices.isEmpty
+            self.updateListeningModeLogObserver()
             self.refreshBatteryLevelsForConnectedDevices()
 
             if let lastDevice = self.connectedDevices.last {
@@ -397,26 +411,15 @@ class BluetoothAudioManager: ObservableObject {
 
     @objc private func handlePotentialAirPodsListeningModeNotification(_ notification: Notification) {
         guard Defaults[.showAirPodsListeningModeChanges] else { return }
-        let name = notification.name.rawValue.lowercased()
-        let payload = notification.userInfo?
-            .map { "\($0.key)=\($0.value)" }
-            .joined(separator: " ")
-            .lowercased() ?? ""
 
-        let hasExplicitModePayload = payload.contains("listening") ||
-            payload.contains("lsnm") ||
-            payload.contains("noisecontrol") ||
-            payload.contains("anc") ||
-            payload.contains("transparency") ||
-            payload.contains("adaptive") ||
-            payload.contains("conversation")
-
-        let isSpecificSettingsNotification = name.contains("airpodspro.settingschanged") ||
-            name.contains("audioaccessory.prefschanged") ||
-            name.contains("controlcenter.airpods")
-
-        guard hasExplicitModePayload || isSpecificSettingsNotification else { return }
-        scheduleEventDrivenListeningModeRefresh(reason: notification.name.rawValue)
+        // 这个观察者是 `name: nil` 注册的：系统里每一条 distributed notification
+        // 都会进这里。先只按通知名判断（比较便宜），没命中再逐项看 payload，
+        // 且不在没命中时拼整个 payload 字符串 + 整体 lowercase。
+        let name = notification.name.rawValue
+        guard ListeningModeNotificationFilter.matches(name: name, userInfo: notification.userInfo) else {
+            return
+        }
+        scheduleEventDrivenListeningModeRefresh(reason: name)
     }
 
     private func handleAirPodsListeningModeDarwinNotification(_ name: String) {
@@ -460,6 +463,7 @@ class BluetoothAudioManager: ObservableObject {
                 // Show HUD for new connection
                 self.showDeviceConnectedHUD(self.connectedDevices.last ?? audioDevice)
             }
+            self.updateListeningModeLogObserver()
         }
     }
     
@@ -480,6 +484,7 @@ class BluetoothAudioManager: ObservableObject {
 
             self.isBluetoothAudioConnected = !self.connectedDevices.isEmpty
 
+            self.updateListeningModeLogObserver()
             self.refreshBatteryLevelsForConnectedDevices()
         }
     }
@@ -511,6 +516,7 @@ class BluetoothAudioManager: ObservableObject {
         // Update last connected device
         lastConnectedDevice = audioDevice
         isBluetoothAudioConnected = true
+        updateListeningModeLogObserver()
         
         // Show HUD
         showDeviceConnectedHUD(audioDevice)
@@ -534,6 +540,7 @@ class BluetoothAudioManager: ObservableObject {
         connectedDevices.removeAll { $0.address == address }
         removed.forEach { cancelHUDBatteryWait(for: $0) }
         isBluetoothAudioConnected = !connectedDevices.isEmpty
+        updateListeningModeLogObserver()
     }
     
     // MARK: - Device Detection Helpers
@@ -2176,15 +2183,117 @@ class BluetoothAudioManager: ObservableObject {
     }
 }
 
+/// nil-name distributed notification 的过滤器。
+///
+/// 独立成 `internal` 类型，是为了单测能直接打它（原来是 manager 的私有静态方法）。
+enum ListeningModeNotificationFilter {
+    static let specificSettingsNotificationTokens = [
+        "airpodspro.settingschanged",
+        "audioaccessory.prefschanged",
+        "controlcenter.airpods"
+    ]
+
+    static let listeningModePayloadTokens = [
+        "listening", "lsnm", "noisecontrol", "anc",
+        "transparency", "adaptive", "conversation"
+    ]
+
+    static func matches(name: String, userInfo: [AnyHashable: Any]?) -> Bool {
+        if containsCaseInsensitive(name, oneOf: specificSettingsNotificationTokens) {
+            return true
+        }
+        return payloadMentionsListeningMode(userInfo)
+    }
+
+    static func containsCaseInsensitive(_ haystack: String, oneOf tokens: [String]) -> Bool {
+        for token in tokens where haystack.range(of: token, options: .caseInsensitive) != nil {
+            return true
+        }
+        return false
+    }
+
+    static func payloadMentionsListeningMode(_ userInfo: [AnyHashable: Any]?) -> Bool {
+        guard let userInfo, !userInfo.isEmpty else { return false }
+        for (key, value) in userInfo {
+            let entry = "\(key)=\(value)"
+            if containsCaseInsensitive(entry, oneOf: listeningModePayloadTokens) {
+                return true
+            }
+        }
+        return false
+    }
+}
+
+/// 日志行解析：独立成 `internal` 类型，是为了单测能直接打它。
+enum AirPodsListeningModeLogParsing {
+    /// 只编译一次。以前每匹配到一行都重新编译一次正则。
+    static let addressRegex = try? NSRegularExpression(
+        pattern: #"[0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}"#
+    )
+
+    static let modeChangeTokens = [
+        "lsnm",
+        "noisecontrolmode",
+        "active noise control",
+        "activenoisecancellationmode"
+    ]
+
+    static let nonModeTokens = [
+        "available",
+        "supported",
+        "capability",
+        "capabilities",
+        "listening modes"
+    ]
+
+    static func isModeChangeLine(_ line: String) -> Bool {
+        // 先看是否包含模式关键词，绝大多数行在这里就退出了；
+        // 以前对每行都做一次 `lowercased()` 新建字符串，再依次查。
+        guard containsAny(line, tokens: modeChangeTokens) else { return false }
+        return !containsAny(line, tokens: nonModeTokens)
+    }
+
+    static func containsAny(_ text: String, tokens: [String]) -> Bool {
+        for token in tokens where text.range(of: token, options: .caseInsensitive) != nil {
+            return true
+        }
+        return false
+    }
+
+    static func extractBluetoothAddress(from line: String) -> String? {
+        guard let regex = addressRegex,
+              let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let range = Range(match.range, in: line) else {
+            return nil
+        }
+        return String(line[range])
+    }
+}
+
 private final class AirPodsListeningModeLogObserver {
     var onModeChange: ((AirPodsListeningMode, String?) -> Void)?
 
     private var process: Process?
+    /// 是否“应该”在跑。子进程自己退出（比如 logd 重启）时靠它区分
+    /// 「意外退出该重启」和「我们主动停的」。
+    private var shouldBeRunning = false
     private let queue = DispatchQueue(label: "com.dynamicisland.airpods-listening-log", qos: .utility)
-    private var lineBuffer = ""
+    /// 按字节缓冲的半行：以前是 String 反复拼接 + 逐行 `lowercased()`，
+    /// 而且 chunk 边界上不完整的 UTF-8 会整块解码失败被丢掉。
+    private var lineBuffer = Data()
+    /// 单行越过这个长度还没换行，说明管道里不是我们在等的格式；
+    /// 丢掉缓冲，免得没有换行的输出把内存一直撑大。
+    private static let maxLineBufferBytes = 256 * 1024
+    /// 子进程意外退出后的重启延迟，免得 logd 抽风时立刻空转。
+    private static let restartDelay: TimeInterval = 3
 
     func start() {
         guard process == nil else { return }
+        shouldBeRunning = true
+        // 清掉上一次会话残留的半行，不然它会拼到新会话的第一条日志前面。
+        queue.async { [weak self] in
+            self?.lineBuffer.removeAll(keepingCapacity: true)
+        }
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/log")
@@ -2198,13 +2307,31 @@ private final class AirPodsListeningModeLogObserver {
 
         let outputPipe = Pipe()
         process.standardOutput = outputPipe
-        process.standardError = Pipe()
+        // 没人读的 stderr 管道塞满 64KB 后会把子进程写堵住；直接写空设备。
+        process.standardError = FileHandle.nullDevice
 
         outputPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            guard !data.isEmpty else { return }
             self?.queue.async {
-                self?.consume(text)
+                self?.consume(data)
+            }
+        }
+
+        // 子进程自行退出时把 handler 解掉、状态清掉，还在“应该跑”的状态就重起。
+        // 没有这一段的话 process 会一直非 nil，start() 变成 no-op，HUD 静默失效。
+        process.terminationHandler = { [weak self, weak process] _ in
+            guard let self, let process else { return }
+            (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+            DispatchQueue.main.async {
+                guard self.process === process else { return }
+                self.process = nil
+                self.queue.async { self.lineBuffer.removeAll(keepingCapacity: true) }
+                guard self.shouldBeRunning else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.restartDelay) { [weak self] in
+                    guard let self, self.shouldBeRunning, self.process == nil else { return }
+                    self.start()
+                }
             }
         }
 
@@ -2214,57 +2341,51 @@ private final class AirPodsListeningModeLogObserver {
             print("🎧 [BluetoothAudioManager] AirPods listening mode log observer started")
         } catch {
             outputPipe.fileHandleForReading.readabilityHandler = nil
+            shouldBeRunning = false
             print("🎧 [BluetoothAudioManager] AirPods listening mode log observer unavailable: \(error.localizedDescription)")
         }
     }
 
     func stop() {
-        process?.terminate()
-        process = nil
+        shouldBeRunning = false
+        guard let process else {
+            queue.async { [weak self] in self?.lineBuffer.removeAll(keepingCapacity: true) }
+            return
+        }
+        (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        self.process = nil
+        process.terminate()
+        queue.async { [weak self] in self?.lineBuffer.removeAll(keepingCapacity: true) }
     }
 
-    private func consume(_ text: String) {
-        lineBuffer += text
+    deinit {
+        stop()
+    }
 
-        while let newlineRange = lineBuffer.range(of: "\n") {
-            let line = String(lineBuffer[..<newlineRange.lowerBound])
-            lineBuffer.removeSubrange(lineBuffer.startIndex...newlineRange.lowerBound)
-            handle(line)
+    private func consume(_ data: Data) {
+        lineBuffer.append(data)
+
+        var start = lineBuffer.startIndex
+        while let newline = lineBuffer[start...].firstIndex(of: 0x0A) {
+            if newline > start {
+                let line = String(decoding: lineBuffer[start..<newline], as: UTF8.self)
+                handle(line)
+            }
+            start = lineBuffer.index(after: newline)
+        }
+
+        if start > lineBuffer.startIndex {
+            lineBuffer.removeSubrange(lineBuffer.startIndex..<start)
+        }
+        if lineBuffer.count > Self.maxLineBufferBytes {
+            lineBuffer.removeAll(keepingCapacity: true)
         }
     }
 
     private func handle(_ line: String) {
-        guard Self.isModeChangeLine(line) else { return }
+        guard AirPodsListeningModeLogParsing.isModeChangeLine(line) else { return }
         guard let mode = AirPodsListeningMode.from(line) else { return }
-        onModeChange?(mode, extractBluetoothAddress(from: line))
-    }
-
-    private static func isModeChangeLine(_ line: String) -> Bool {
-        let value = line.lowercased()
-
-        if value.contains("available") ||
-           value.contains("supported") ||
-           value.contains("capability") ||
-           value.contains("capabilities") ||
-           value.contains("listening modes") {
-            return false
-        }
-
-        return value.contains("lsnm") ||
-            value.contains("noisecontrolmode") ||
-            value.contains("active noise control") ||
-            value.contains("activeNoiseControlMode".lowercased()) ||
-            value.contains("activeNoiseCancellationMode".lowercased())
-    }
-
-    private func extractBluetoothAddress(from line: String) -> String? {
-        let pattern = #"[0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-              let range = Range(match.range, in: line) else {
-            return nil
-        }
-        return String(line[range])
+        onModeChange?(mode, AirPodsListeningModeLogParsing.extractBluetoothAddress(from: line))
     }
 }
 

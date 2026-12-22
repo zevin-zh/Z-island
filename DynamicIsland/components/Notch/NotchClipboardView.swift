@@ -329,6 +329,9 @@ struct ClipboardGridCard: View {
     let justCopied: Bool
     let onDelete: () -> Void
 
+    /// 28pt 卡片 × 2x 屏，再留一点给 `aspectRatio(contentMode: .fill)` 的裁切。
+    private static let thumbnailMaxPixelSize: CGFloat = 112
+
     // Decode the image once per item instead of on every render. `body` re-runs for hover
     // and copy-feedback changes, and decoding the on-disk PNG on the main thread each time
     // is wasteful; `.task(id:)` loads it once and refreshes only when the item changes.
@@ -382,9 +385,28 @@ struct ClipboardGridCard: View {
         }
         .animation(Motion.respected(.easeInOut(duration: 0.12)), value: isHovered)
         .task(id: item.id) {
-            cachedImage = item.type == .image
-                ? item.getImageData().flatMap(NSImage.init(data:))
-                : nil
+            guard item.type == .image else {
+                cachedImage = nil
+                return
+            }
+            // 原图解码会按 4K 原始分辨率展开位图，只为了画一个 28pt 的方格。
+            // 这里在后台直接解成 4x 缩略图（28pt × 2x 屏 × 2 的裁切余量），
+            // 读盘和解码也一并移出主线程。
+            let item = self.item
+            let decodeTask = Task.detached(priority: .userInitiated) { () -> NSImage? in
+                guard let data = item.getImageData() else { return nil }
+                guard !Task.isCancelled else { return nil }
+                return NSImage.downsampled(data: data, maxPixelSize: Self.thumbnailMaxPixelSize)
+            }
+            // `.task(id:)` 被取消（卡片滑出 / 面板关了）时，detached 任务不会自动
+            // 跟着停；把取消信号转过去，进退都比读完再丢强。
+            let image = await withTaskCancellationHandler {
+                await decodeTask.value
+            } onCancel: {
+                decodeTask.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            cachedImage = image
         }
     }
 

@@ -662,7 +662,7 @@ final class SystemBrightnessController {
     private var pendingAdjustTarget: Float?
     private let coreBrightnessClient = CoreBrightnessDisplayClient.shared
     private var pollTimer: Timer?
-    private let pollInterval: TimeInterval = 0.15
+    private let pollInterval: TimeInterval = 0.3
     private let pollChangeThreshold: Float = 0.005
 
     // MARK: - User-initiated brightness gate
@@ -958,7 +958,7 @@ final class SystemBrightnessController {
     private func startPolling() {
         guard pollTimer == nil else { return }
         NSLog("ℹ️ SystemBrightnessController: Starting polling-driven brightness detection as fallback (interval: %.2fs)", pollInterval)
-        pollTimer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
             guard let self else { return }
             // Skip polling while an animation is actively running — the
             // animation timer already handles emission during key presses.
@@ -978,6 +978,9 @@ final class SystemBrightnessController {
                 self.lastEmittedBrightness = max(0, min(1, system))
             }
         }
+        // 兑底轮询不需要准时：给个大容差让系统把唤醒合到一起。
+        timer.tolerance = pollInterval * 0.3
+        pollTimer = timer
     }
 
     deinit {
