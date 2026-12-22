@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
+### Changed
+- 常驻进程与缓存优化：AirPods `log stream` 只在有耳机连接且开关开启时运行（子进程异常退出会自动恢复），日志按字节切行；全局分布式通知观察者只先比通知名、payload 提前返回
+- 内存与显示：QuickLook 缩略图缓存改为有上限的 `NSCache`；剪贴板卡片图片用 ImageIO 下采样到缩略图尺寸并移出主线程解码；亮度兜底轮询放宽到 0.3s 并加容差
+- 源码目录重排为 `App / Features / Core / Resources`，README 精简更新并附真实截图
+
 ## [1.0.0] - 2026-11-22
 
 Z-island 是从 Atoll 精简出来的个人自用版本：只留刘海上的文件暂存、剪贴板和几组 HUD。
