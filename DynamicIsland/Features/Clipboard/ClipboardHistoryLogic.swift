@@ -61,6 +61,34 @@ enum ClipboardListFilter {
         return false
     }
 
+    /// Distinct items for the active search, in display order: pinned items
+    /// first (always visible), then unpinned history items matching the query.
+    /// An item id that appears more than once is kept only once, as pinned.
+    private static func visiblePool(
+        pinned: [ClipboardItem],
+        history: [ClipboardItem],
+        query: String
+    ) -> (pinned: [ClipboardItem], regular: [ClipboardItem]) {
+        let needle = normalizedQuery(query)
+        var seenIDs = Set<UUID>()
+        var allPinned: [ClipboardItem] = []
+        for item in pinned where seenIDs.insert(item.id).inserted {
+            allPinned.append(item)
+        }
+        var regular: [ClipboardItem] = []
+        for item in history {
+            if item.isPinned {
+                // Stray pinned item that only lives in history: still shown once as pinned.
+                if seenIDs.insert(item.id).inserted {
+                    allPinned.append(item)
+                }
+            } else if seenIDs.insert(item.id).inserted, matches(item, normalizedQuery: needle) {
+                regular.append(item)
+            }
+        }
+        return (allPinned, regular)
+    }
+
     /// Pinned items are always returned untouched, regardless of the active
     /// search or category. The regular list honours both filters. An item that
     /// appears in both arrays is shown only once, as pinned.
@@ -70,18 +98,38 @@ enum ClipboardListFilter {
         query: String,
         category: ClipboardCategory
     ) -> Sections {
-        let pinnedIDs = Set(pinned.map(\.id))
-        let strayPinned = history.filter { $0.isPinned && !pinnedIDs.contains($0.id) }
-        let allPinned = pinned + strayPinned
-        let allPinnedIDs = Set(allPinned.map(\.id))
-        let needle = normalizedQuery(query)
+        let pool = visiblePool(pinned: pinned, history: history, query: query)
+        let regular = pool.regular.filter { category.matches($0.type) }
+        return Sections(pinned: pool.pinned, regular: regular)
+    }
 
-        let regular = history.filter { item in
-            guard !item.isPinned, !allPinnedIDs.contains(item.id) else { return false }
-            return category.matches(item.type) && matches(item, normalizedQuery: needle)
+    /// Counts shown on the category chips for the active search query.
+    ///
+    /// Counting rule:
+    /// - Pinned items are always visible (see `sections`), so they are always
+    ///   part of the pool regardless of query and are counted once, under their
+    ///   own type.
+    /// - Unpinned history items count only when they match the query; items
+    ///   whose id already appears in the pinned pool are skipped so an item in
+    ///   both arrays is never counted twice.
+    /// - `.all` is the size of that distinct pool, i.e. exactly the number of
+    ///   cards the panel shows for the current query. Every other chip counts
+    ///   the pool items whose type it matches (`.unknown` items only appear
+    ///   under `.all`, matching `ClipboardCategory.matches`).
+    static func categoryCounts(
+        pinned: [ClipboardItem],
+        history: [ClipboardItem],
+        query: String
+    ) -> [ClipboardCategory: Int] {
+        let pool = visiblePool(pinned: pinned, history: history, query: query)
+        let visible = pool.pinned + pool.regular
+        var counts: [ClipboardCategory: Int] = [:]
+        for chip in ClipboardCategory.allCases {
+            counts[chip] = visible.reduce(0) { total, item in
+                total + (chip.matches(item.type) ? 1 : 0)
+            }
         }
-
-        return Sections(pinned: allPinned, regular: regular)
+        return counts
     }
 }
 

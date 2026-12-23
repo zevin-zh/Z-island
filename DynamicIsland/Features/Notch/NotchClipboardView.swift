@@ -210,7 +210,12 @@ struct NotchClipboardView: View {
     /// 以前 chip 另起一行，内容区被压低 ~36pt，空状态就跟暂存架页对不齐了
     /// （展开态整块只有 200pt）。并到一行以后内容区起点与暂存架一致。
     private var header: some View {
-        HStack(spacing: 10) {
+        let categoryCounts = ClipboardListFilter.categoryCounts(
+            pinned: clipboardManager.pinnedItems,
+            history: clipboardManager.clipboardHistory,
+            query: searchText
+        )
+        return HStack(spacing: 10) {
             Text("Clipboard")
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
@@ -220,7 +225,7 @@ struct NotchClipboardView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(ClipboardCategory.allCases) { chip in
-                            categoryChip(chip)
+                            categoryChip(chip, count: categoryCounts[chip] ?? 0)
                         }
                     }
                 }
@@ -313,10 +318,8 @@ struct NotchClipboardView: View {
     }
 
 
-    private func categoryChip(_ chip: ClipboardCategory) -> some View {
+    private func categoryChip(_ chip: ClipboardCategory, count: Int) -> some View {
         let isSelected = category == chip
-        let count = categoryCount(chip)
-
         return Button {
             withAnimation(Motion.respected(.easeInOut(duration: 0.15))) {
                 category = chip
@@ -342,15 +345,6 @@ struct NotchClipboardView: View {
         .accessibilityLabel(Text(chip.title))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
-
-    private func categoryCount(_ chip: ClipboardCategory) -> Int {
-        let allItems = clipboardManager.clipboardHistory + clipboardManager.pinnedItems
-        guard chip != .all else { return allItems.count }
-        return allItems.reduce(into: 0) { total, item in
-            if chip.matches(item.type) { total += 1 }
-        }
-    }
-
     /// 该分类下没有内容（历史里其实是有的）。
     ///
     /// 不给 minHeight：展开态高度固定 200pt，头部 + 分类条已占掉约 76pt，

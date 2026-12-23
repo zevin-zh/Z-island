@@ -245,6 +245,150 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertEqual(sections.regular.map(\.id), [regular.id])
     }
 
+    // MARK: - Category counts
+
+    func testCategoryCountsRecomputeForSearchQuery() {
+        let match = textItem("今天砸了核桃")
+        let otherText = textItem("明天去公园")
+        let link = ClipboardItem(stringData: "https://example.com/砸", type: .url)
+
+        let all = ClipboardListFilter.categoryCounts(
+            pinned: [],
+            history: [match, otherText, link],
+            query: ""
+        )
+        XCTAssertEqual(all[.all], 3)
+        XCTAssertEqual(all[.text], 2)
+        XCTAssertEqual(all[.link], 1)
+        XCTAssertEqual(all[.image], 0)
+        XCTAssertEqual(all[.file], 0)
+
+        let filtered = ClipboardListFilter.categoryCounts(
+            pinned: [],
+            history: [match, otherText, link],
+            query: "砸"
+        )
+        XCTAssertEqual(filtered[.all], 2)
+        XCTAssertEqual(filtered[.text], 1)
+        XCTAssertEqual(filtered[.link], 1)
+        XCTAssertEqual(filtered[.image], 0)
+        XCTAssertEqual(filtered[.file], 0)
+
+        let textOnly = ClipboardListFilter.categoryCounts(
+            pinned: [],
+            history: [match, otherText, link],
+            query: "核桃"
+        )
+        XCTAssertEqual(textOnly[.all], 1)
+        XCTAssertEqual(textOnly[.text], 1)
+        XCTAssertEqual(textOnly[.link], 0)
+    }
+
+    func testCategoryCountsAlwaysIncludePinnedItemsRegardlessOfQuery() {
+        let pinnedItem = pinned(textItem("Alpha"))
+        let matchingRegular = textItem("Beta report")
+        let nonMatchingRegular = textItem("Gamma")
+
+        let counts = ClipboardListFilter.categoryCounts(
+            pinned: [pinnedItem],
+            history: [matchingRegular, nonMatchingRegular],
+            query: "beta"
+        )
+
+        // Pinned "Alpha" is still displayed even though it does not match "beta".
+        XCTAssertEqual(counts[.all], 2)
+        XCTAssertEqual(counts[.text], 2)
+        XCTAssertEqual(counts[.link], 0)
+    }
+
+    func testCategoryCountsDoNotDoubleCountItemsInPinnedAndHistory() {
+        let shared = pinned(textItem("Alpha"))
+        let regular = textItem("Beta")
+
+        let counts = ClipboardListFilter.categoryCounts(
+            pinned: [shared],
+            history: [shared, regular],
+            query: ""
+        )
+
+        XCTAssertEqual(counts[.all], 2)
+        XCTAssertEqual(counts[.text], 2)
+    }
+
+    func testCategoryCountsCountStrayPinnedHistoryItemOnce() {
+        let strayPinned = pinned(textItem("Alpha"))
+        let regular = textItem("Beta")
+
+        let counts = ClipboardListFilter.categoryCounts(
+            pinned: [],
+            history: [strayPinned, regular],
+            query: ""
+        )
+
+        XCTAssertEqual(counts[.all], 2)
+        XCTAssertEqual(counts[.text], 2)
+    }
+
+    func testCategoryCountsDeduplicateDuplicateIDsWithinHistory() {
+        let item = textItem("Alpha")
+
+        let counts = ClipboardListFilter.categoryCounts(
+            pinned: [],
+            history: [item, item],
+            query: ""
+        )
+
+        XCTAssertEqual(counts[.all], 1)
+        XCTAssertEqual(counts[.text], 1)
+    }
+
+    func testCategoryCountsAllEqualsTotalCardsDisplayedBySections() {
+        let pinnedItem = pinned(textItem("Pinned"))
+        let shared = pinned(textItem("Shared"))
+        let text = textItem("砸核桃")
+        let link = ClipboardItem(stringData: "https://example.com/砸", type: .url)
+        let file = ClipboardItem(fileURLs: ["file:///tmp/砸.txt"])
+        let history = [shared, text, link, file]
+        let pinnedItems = [pinnedItem, shared]
+
+        for query in ["", "   ", "砸", "example", "zzz"] {
+            let counts = ClipboardListFilter.categoryCounts(
+                pinned: pinnedItems,
+                history: history,
+                query: query
+            )
+            let sections = ClipboardListFilter.sections(
+                pinned: pinnedItems,
+                history: history,
+                query: query,
+                category: .all
+            )
+            XCTAssertEqual(
+                counts[.all],
+                sections.pinned.count + sections.regular.count,
+                "query: \(query)"
+            )
+        }
+    }
+
+    func testCategoryCountsMatchCategoryTypesForRtfAndUnknown() {
+        let rtf = ClipboardItem(stringData: "rich", type: .rtf)
+        let unknown = ClipboardItem(stringData: "???", type: .unknown)
+
+        let counts = ClipboardListFilter.categoryCounts(
+            pinned: [],
+            history: [rtf, unknown],
+            query: ""
+        )
+
+        // RTF counts as text; unknown only shows up under "all".
+        XCTAssertEqual(counts[.all], 2)
+        XCTAssertEqual(counts[.text], 1)
+        XCTAssertEqual(counts[.link], 0)
+        XCTAssertEqual(counts[.image], 0)
+        XCTAssertEqual(counts[.file], 0)
+    }
+
     // MARK: - Eviction
 
     func testTrimmingProtectsPinnedItemsBeyondTheLimit() {
