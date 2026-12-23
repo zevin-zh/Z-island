@@ -515,6 +515,10 @@ class ClipboardManager: ObservableObject {
         }
         
         clipboardHistory.removeAll { $0.id == item.id }
+        if pinnedItems.contains(where: { $0.id == item.id }) {
+            pinnedItems.removeAll { $0.id == item.id }
+            savePinnedItemsToDefaults()
+        }
         saveHistoryToDefaults()
     }
     
@@ -604,16 +608,14 @@ class ClipboardManager: ObservableObject {
         clipboardHistory.insert(unpinnedItem, at: 0)
         
         // Maintain history size limit
-        if clipboardHistory.count > maxHistoryItems {
-            let itemsToDelete = Array(clipboardHistory.dropFirst(maxHistoryItems))
-            for oldItem in itemsToDelete {
-                if let fileName = oldItem.imageFileName {
-                    let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
-                    try? FileManager.default.removeItem(at: fileURL)
-                }
+        let trimmed = ClipboardHistoryPolicy.trimming(clipboardHistory, limit: maxHistoryItems)
+        for oldItem in trimmed.evicted {
+            if let fileName = oldItem.imageFileName {
+                let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
+                try? FileManager.default.removeItem(at: fileURL)
             }
-            clipboardHistory = Array(clipboardHistory.prefix(maxHistoryItems))
         }
+        clipboardHistory = trimmed.kept
         
         saveHistoryToDefaults()
         savePinnedItemsToDefaults()
@@ -637,8 +639,10 @@ class ClipboardManager: ObservableObject {
         
         guard let clipboardItem = getCurrentClipboardItem() else { return }
         
-        // Don't add duplicate items
-        if !clipboardHistory.contains(where: { isSameContent($0, clipboardItem) }) {
+        // Don't add duplicate items, including ones already kept as pinned favorites
+        let isDuplicate = clipboardHistory.contains { isSameContent($0, clipboardItem) }
+            || pinnedItems.contains { isSameContent($0, clipboardItem) }
+        if !isDuplicate {
             addToHistory(clipboardItem)
         }
     }
@@ -768,18 +772,19 @@ class ClipboardManager: ObservableObject {
             self.clipboardHistory.insert(item, at: 0)
             self.lastCopiedItemDate = item.timestamp
             
-            // Keep only the most recent items and clean up old files
-            let itemsToDelete = Array(self.clipboardHistory.dropFirst(self.maxHistoryItems))
-            for oldItem in itemsToDelete {
+            // Keep only the most recent items and clean up old files. Pinned
+            // items are always kept and do not count against the limit.
+            let trimmed = ClipboardHistoryPolicy.trimming(
+                self.clipboardHistory,
+                limit: self.maxHistoryItems
+            )
+            for oldItem in trimmed.evicted {
                 if let fileName = oldItem.imageFileName {
                     let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
                     try? FileManager.default.removeItem(at: fileURL)
                 }
             }
-            
-            if self.clipboardHistory.count > self.maxHistoryItems {
-                self.clipboardHistory = Array(self.clipboardHistory.prefix(self.maxHistoryItems))
-            }
+            self.clipboardHistory = trimmed.kept
             
             self.saveHistoryToDefaults()
         }

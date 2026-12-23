@@ -34,6 +34,10 @@ struct NotchClipboardView: View {
     @State private var isSuppressing = false
     @State private var showClearHistoryAlert = false
     @State private var autoCloseToken = UUID()
+
+    /// 搜索词只存在于当前面板会话里，不写进 Defaults。
+    @State private var searchText: String = ""
+    @FocusState private var isSearchFocused: Bool
     /// 标题行实测高度；列表靠它让开位置（空状态不用，它走 offset 对齐）。
     @State private var headerHeight: CGFloat = 44
     /// 分类筛选。写进 Defaults，岛收起再打开还停在原来的分类上。
@@ -46,10 +50,18 @@ struct NotchClipboardView: View {
     /// adaptive minimum would collapse to a single column). nil = adaptive by width.
     var fixedColumns: Int? = nil
 
-    /// 当前分类下的条目；`.all` 不筛选。
-    private var filteredHistory: [ClipboardItem] {
-        guard category != .all else { return clipboardManager.clipboardHistory }
-        return clipboardManager.clipboardHistory.filter { category.matches($0.type) }
+    private var hasAnyItems: Bool {
+        !clipboardManager.clipboardHistory.isEmpty || !clipboardManager.pinnedItems.isEmpty
+    }
+
+    /// 置顶条目永远可见；普通历史按分类和搜索词筛选。
+    private var sections: ClipboardListFilter.Sections {
+        ClipboardListFilter.sections(
+            pinned: clipboardManager.pinnedItems,
+            history: clipboardManager.clipboardHistory,
+            query: searchText,
+            category: category
+        )
     }
     private var columns: [GridItem] {
         if let n = fixedColumns {
@@ -64,35 +76,22 @@ struct NotchClipboardView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Group {
-                if clipboardManager.clipboardHistory.isEmpty {
+                if !hasAnyItems {
                     emptyState
-                } else if filteredHistory.isEmpty {
-                    filteredEmptyState
+                } else if sections.isEmpty {
+                    if ClipboardListFilter.normalizedQuery(searchText).isEmpty {
+                        filteredEmptyState
+                    } else {
+                        emptyStateContent(message: "No matching items")
+                    }
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 8) {
-                            ForEach(filteredHistory) { item in
-                                ClipboardGridCard(
-                                    item: item,
-                                    isHovered: hoveredItemId == item.id,
-                                    justCopied: justCopiedId == item.id,
-                                    onDelete: { clipboardManager.deleteItem(item) }
-                                )
-                                .contentShape(Rectangle())
-                                .clipboardDraggable(item)
-                                .onHover { hovering in
-                                    // Only clear on exit if the id still refers to this card:
-                                    // entering the next card can fire `true` before this card's
-                                    // `false`, and an unconditional nil would wipe that entry.
-                                    if hovering { hoveredItemId = item.id }
-                                    else if hoveredItemId == item.id { hoveredItemId = nil }
-                                }
-                                .onTapGesture { copy(item) }
-                                .accessibilityElement(children: .combine)
-                                .accessibilityLabel("\(item.type.displayName): \(item.preview)")
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { copy(item) }
-                                .accessibilityAction(named: Text("Delete")) { clipboardManager.deleteItem(item) }
+                            ForEach(sections.pinned) { item in
+                                card(for: item, isPinned: true)
+                            }
+                            ForEach(sections.regular) { item in
+                                card(for: item, isPinned: false)
                             }
                         }
                         .padding(.horizontal, 20)
@@ -195,7 +194,7 @@ struct NotchClipboardView: View {
     /// 以前 chip 另起一行，内容区被压低 ~36pt，空状态就跟暂存架页对不齐了
     /// （展开态整块只有 200pt）。并到一行以后内容区起点与暂存架一致。
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text("Clipboard")
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
@@ -212,7 +211,11 @@ struct NotchClipboardView: View {
                 .frame(height: 24)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
+
+            if hasAnyItems {
+                searchField
+            }
 
             if !clipboardManager.clipboardHistory.isEmpty {
                 Button(action: { showClearHistoryAlert = true }) {
@@ -234,6 +237,60 @@ struct NotchClipboardView: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 12)
+    }
+
+
+    private var searchField: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
+
+            TextField("", text: $searchText, prompt: Text("Search clipboard..."))
+                .textFieldStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(.white)
+                .tint(.white)
+                .focused($isSearchFocused)
+                .accessibilityLabel(Text("Search clipboard..."))
+                .help("Search clipboard...")
+                .onKeyPress(.escape) {
+                    handleSearchEscape()
+                    return .handled
+                }
+
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                    isSearchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Clear search"))
+                .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(width: 132)
+        .background(Capsule().fill(Color.white.opacity(0.1)))
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.white.opacity(isSearchFocused ? 0.28 : 0), lineWidth: 1)
+        }
+        .animation(Motion.respected(.easeInOut(duration: 0.12)), value: isSearchFocused)
+    }
+
+    private func handleSearchEscape() {
+        if !searchText.isEmpty {
+            searchText = ""
+        } else {
+            isSearchFocused = false
+            vm.close()
+        }
     }
 
 
@@ -268,8 +325,9 @@ struct NotchClipboardView: View {
     }
 
     private func categoryCount(_ chip: ClipboardCategory) -> Int {
-        guard chip != .all else { return clipboardManager.clipboardHistory.count }
-        return clipboardManager.clipboardHistory.reduce(into: 0) { total, item in
+        let allItems = clipboardManager.clipboardHistory + clipboardManager.pinnedItems
+        guard chip != .all else { return allItems.count }
+        return allItems.reduce(into: 0) { total, item in
             if chip.matches(item.type) { total += 1 }
         }
     }
@@ -304,6 +362,37 @@ struct NotchClipboardView: View {
             .offset(y: Self.emptyStateVerticalOffset)
     }
 
+    @ViewBuilder
+    private func card(for item: ClipboardItem, isPinned: Bool) -> some View {
+        ClipboardGridCard(
+            item: item,
+            isHovered: hoveredItemId == item.id,
+            justCopied: justCopiedId == item.id,
+            isPinned: isPinned,
+            onTogglePin: { clipboardManager.togglePin(for: item) },
+            onDelete: { clipboardManager.deleteItem(item) }
+        )
+        .contentShape(Rectangle())
+        .clipboardDraggable(item)
+        .onHover { hovering in
+            // Only clear on exit if the id still refers to this card:
+            // entering the next card can fire `true` before this card's
+            // `false`, and an unconditional nil would wipe that entry.
+            if hovering { hoveredItemId = item.id }
+            else if hoveredItemId == item.id { hoveredItemId = nil }
+        }
+        .onTapGesture { copy(item) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.type.displayName): \(item.preview)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { copy(item) }
+        .accessibilityAction(named: Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))) {
+            clipboardManager.togglePin(for: item)
+        }
+        .accessibilityAction(named: Text("Delete")) { clipboardManager.deleteItem(item) }
+    }
+
+
     private func copy(_ item: ClipboardItem) {
         clipboardManager.copyToClipboard(item)
         withAnimation { justCopiedId = item.id }
@@ -322,11 +411,13 @@ struct NotchClipboardView: View {
 }
 
 /// One clipboard entry as a compact card: thumbnail/type icon, preview, meta,
-/// and a hover-revealed delete button in the top-trailing corner.
+/// and hover-revealed pin/delete actions in the top-trailing corner.
 struct ClipboardGridCard: View {
     let item: ClipboardItem
     let isHovered: Bool
     let justCopied: Bool
+    let isPinned: Bool
+    let onTogglePin: () -> Void
     let onDelete: () -> Void
 
     /// 28pt 卡片 × 2x 屏，再留一点给 `aspectRatio(contentMode: .fill)` 的裁切。
@@ -370,15 +461,29 @@ struct ClipboardGridCard: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(alignment: .topTrailing) {
-            if isHovered {
-                Button(action: onDelete) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white, .black.opacity(0.5))
+            if isHovered || isPinned {
+                HStack(spacing: 2) {
+                    Button(action: onTogglePin) {
+                        Image(systemName: isPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isPinned ? Color.yellow : Color.white)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .help(pinActionTitle)
+                    .accessibilityLabel(Text(pinActionTitle))
+                    .accessibilityAddTraits(isPinned ? [.isButton, .isSelected] : .isButton)
+                    if isHovered {
+                        Button(action: onDelete) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white, .black.opacity(0.5))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .help("Delete this item")
+                        .accessibilityLabel(Text("Delete this item"))
+                        .transition(.scale.combined(with: .opacity))
+                    }
                 }
-                .buttonStyle(PlainButtonStyle())
-                .help("Delete this item")
-                .accessibilityLabel(Text("Delete this item"))
                 .padding(4)
                 .transition(.scale.combined(with: .opacity))
             }
@@ -408,6 +513,10 @@ struct ClipboardGridCard: View {
             guard !Task.isCancelled else { return }
             cachedImage = image
         }
+    }
+
+    private var pinActionTitle: LocalizedStringKey {
+        isPinned ? "Unpin item" : "Pin item"
     }
 
     @ViewBuilder
