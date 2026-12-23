@@ -62,6 +62,18 @@ extension ContentView {
     
     /// Handle hover state changes with debouncing
     func handleHover(_ hovering: Bool) {
+        // 展开态里 SwiftUI 会在指针还停在面板上时误报 hover 离开（例如在
+        // 剪贴板搜索框打字，每次改词都会重建清除按钮和结果网格）。只有指针
+        // 真的离开展开面板所在窗口，才算一次真的悬停退出。
+        if !hovering,
+           NotchHoverExitPolicy.shouldIgnoreHoverExit(
+               notchState: vm.notchState,
+               pointerInsideNotchWindow: isPointInsideNotchWindow()
+           ) {
+            hoverExitRecheckTask?.cancel()
+            hoverTask?.cancel()
+            return
+        }
         // Ignore false hover-exit when the cursor is parked on the screen's top pixel.
         if !hovering, shouldRetainHoverAtScreenTopEdge() {
             return

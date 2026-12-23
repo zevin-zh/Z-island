@@ -527,4 +527,34 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertTrue(manager.clipboardHistory.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
     }
+
+    // MARK: - Hover Auto-Close
+
+    func testOpenPanelIgnoresSpuriousHoverExitWhilePointerInsideWindow() {
+        XCTAssertTrue(
+            NotchHoverExitPolicy.shouldIgnoreHoverExit(
+                notchState: .open,
+                pointerInsideNotchWindow: true
+            ),
+            "typing in the search field must not close the open panel when the pointer is still inside"
+        )
+    }
+
+    func testOpenPanelStillClosesWhenPointerLeavesWindow() {
+        XCTAssertFalse(
+            NotchHoverExitPolicy.shouldIgnoreHoverExit(
+                notchState: .open,
+                pointerInsideNotchWindow: false
+            )
+        )
+    }
+
+    func testClosedPanelDoesNotUseOpenHoverExitRetention() {
+        XCTAssertFalse(
+            NotchHoverExitPolicy.shouldIgnoreHoverExit(
+                notchState: .closed,
+                pointerInsideNotchWindow: true
+            )
+        )
+    }
 }

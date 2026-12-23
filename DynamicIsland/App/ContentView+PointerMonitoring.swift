@@ -267,7 +267,11 @@ extension ContentView {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard !self.isMouseOverClosedNotchHitArea(),
-                      !self.shouldRetainHoverAtScreenTopEdge() else { return }
+                      !self.shouldRetainHoverAtScreenTopEdge(),
+                      !NotchHoverExitPolicy.shouldIgnoreHoverExit(
+                          notchState: self.vm.notchState,
+                          pointerInsideNotchWindow: self.isPointInsideNotchWindow()
+                      ) else { return }
                 self.hoverTask?.cancel()
                 self.finishHoverExit()
             }
@@ -275,6 +279,12 @@ extension ContentView {
     }
 
     func finishHoverExit() {
+        if NotchHoverExitPolicy.shouldIgnoreHoverExit(
+            notchState: vm.notchState,
+            pointerInsideNotchWindow: isPointInsideNotchWindow()
+        ) {
+            return
+        }
         withAnimation(Motion.respected(.bouncy.speed(1.2))) {
             isHovering = false
         }
