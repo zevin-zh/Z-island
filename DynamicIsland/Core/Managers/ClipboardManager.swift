@@ -635,12 +635,18 @@ class ClipboardManager: ObservableObject {
     }
     
     func unpinItem(_ item: ClipboardItem) {
-        // Remove from pinned items
-        pinnedItems.removeAll { $0.id == item.id }
-        
+        // Remove the item and any legacy same-content pinned duplicates.
+        let removedPinned = pinnedItems.filter {
+            $0.id == item.id || isSameContent($0, item)
+        }
+        pinnedItems.removeAll {
+            $0.id == item.id || isSameContent($0, item)
+        }
+
         // Update the item to be unpinned and add back to regular history
         var unpinnedItem = item
         unpinnedItem.isPinned = false
+        var orphanCandidates = Set(removedPinned.compactMap { $0.imageFileName })
 
         // While history persistence is off, an unpinned item is session-only
         // again: keep its bytes in memory and remove the file pinning wrote so
@@ -649,8 +655,7 @@ class ClipboardManager: ObservableObject {
             if let data = unpinnedItem.getImageData() {
                 ClipboardItem.storeInMemoryImage(data, for: unpinnedItem.id)
             }
-            let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
-            try? FileManager.default.removeItem(at: fileURL)
+            orphanCandidates.insert(fileName)
             unpinnedItem.imageFileName = nil
         }
 
@@ -659,13 +664,7 @@ class ClipboardManager: ObservableObject {
         let duplicates = clipboardHistory.filter {
             $0.id == unpinnedItem.id || isSameContent($0, unpinnedItem)
         }
-        for oldItem in duplicates {
-            if let fileName = oldItem.imageFileName,
-               fileName != unpinnedItem.imageFileName {
-                let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
-                try? FileManager.default.removeItem(at: fileURL)
-            }
-        }
+        orphanCandidates.formUnion(duplicates.compactMap { $0.imageFileName })
         clipboardHistory.removeAll {
             $0.id == unpinnedItem.id || isSameContent($0, unpinnedItem)
         }
@@ -673,17 +672,12 @@ class ClipboardManager: ObservableObject {
         // Add back to regular history at the top
         clipboardHistory.insert(unpinnedItem, at: 0)
 
-        
         // Maintain history size limit
         let trimmed = ClipboardHistoryPolicy.trimming(clipboardHistory, limit: maxHistoryItems)
-        for oldItem in trimmed.evicted {
-            if let fileName = oldItem.imageFileName {
-                let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
-                try? FileManager.default.removeItem(at: fileURL)
-            }
-        }
+        orphanCandidates.formUnion(trimmed.evicted.compactMap { $0.imageFileName })
         clipboardHistory = trimmed.kept
-        
+        deleteOrphanedImageFiles(orphanCandidates)
+
         saveHistoryToDefaults()
         savePinnedItemsToDefaults()
     }
@@ -936,16 +930,46 @@ class ClipboardManager: ObservableObject {
             pinnedItems = pinned
         }
 
-        // Older builds could leave the same item in both arrays or repeat an
-        // id; normalise on load so the grid never gets duplicate ForEach ids.
-        let pinnedIDs = Set(pinnedItems.map(\.id))
-        clipboardHistory = deduplicatedByID(clipboardHistory).filter { !pinnedIDs.contains($0.id) }
-        pinnedItems = deduplicatedByID(pinnedItems)
+        // Older builds could leave the same item in both arrays, repeat an
+        // id, or store the same content twice; normalise on load so the grid
+        // never gets duplicate rows.
+        let loadedHistory = clipboardHistory
+        let loadedPinned = pinnedItems
+        let normalizedPinned = deduplicatedByContentAndID(loadedPinned)
+        let pinnedIDs = Set(normalizedPinned.map(\.id))
+        let normalizedHistory = deduplicatedByContentAndID(loadedHistory).filter { item in
+            !pinnedIDs.contains(item.id) && !normalizedPinned.contains { isSameContent($0, item) }
+        }
+        pinnedItems = normalizedPinned
+        clipboardHistory = normalizedHistory
+
+        let keptFiles = Set(normalizedPinned.compactMap { $0.imageFileName })
+            .union(normalizedHistory.compactMap { $0.imageFileName })
+        let loadedFiles = Set((loadedHistory + loadedPinned).compactMap { $0.imageFileName })
+        deleteOrphanedImageFiles(loadedFiles.subtracting(keptFiles))
     }
 
-    private func deduplicatedByID(_ items: [ClipboardItem]) -> [ClipboardItem] {
-        var seen = Set<UUID>()
-        return items.filter { seen.insert($0.id).inserted }
+    private func deduplicatedByContentAndID(_ items: [ClipboardItem]) -> [ClipboardItem] {
+        var seenIDs = Set<UUID>()
+        var result: [ClipboardItem] = []
+        for item in items {
+            guard seenIDs.insert(item.id).inserted else { continue }
+            guard !result.contains(where: { isSameContent($0, item) }) else { continue }
+            result.append(item)
+        }
+        return result
+    }
+
+    /// Deletes the given image files unless a surviving history or pinned item
+    /// still references them. Shared file names are never removed.
+    private func deleteOrphanedImageFiles(_ fileNames: Set<String>) {
+        guard !fileNames.isEmpty else { return }
+        let referenced = Set(clipboardHistory.compactMap { $0.imageFileName })
+            .union(pinnedItems.compactMap { $0.imageFileName })
+        for fileName in fileNames where !referenced.contains(fileName) {
+            let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
+            try? FileManager.default.removeItem(at: fileURL)
+        }
     }
 }
 

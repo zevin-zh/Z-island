@@ -48,6 +48,55 @@ private actor CollectorRecorder {
     }
 }
 
+/// Collector that records delivery order and can hold the first delivery open.
+private actor OrderedDeliveryProbe {
+    private(set) var log: [String] = []
+    private var startedFirstWaiters: [CheckedContinuation<Void, Never>] = []
+    private var firstHasStarted = false
+    private var releaseFirst: CheckedContinuation<Void, Never>?
+    private var firstReleased = false
+
+    func collect(_ urls: [URL]) async {
+        let name = urls.first?.lastPathComponent ?? ""
+        log.append("start:\(name)")
+        if name == "first.pdf" {
+            firstHasStarted = true
+            let waiters = startedFirstWaiters
+            startedFirstWaiters.removeAll()
+            for waiter in waiters { waiter.resume() }
+            if !firstReleased {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    if firstReleased {
+                        continuation.resume()
+                    } else {
+                        releaseFirst = continuation
+                    }
+                }
+            }
+        }
+        log.append("end:\(name)")
+    }
+
+    func waitUntilFirstStarts() async {
+        if firstHasStarted { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            if firstHasStarted {
+                continuation.resume()
+            } else {
+                startedFirstWaiters.append(continuation)
+            }
+        }
+    }
+
+    func releaseFirstDelivery() {
+        firstReleased = true
+        releaseFirst?.resume()
+        releaseFirst = nil
+    }
+
+    func snapshot() -> [String] { log }
+}
+
 /// 暂存架从「下载」目录自动收集新文件的规则测试。
 ///
 /// 纯逻辑直接测；监听器测试一律使用临时目录与注入的 collector，
@@ -295,15 +344,32 @@ final class ShelfAutoCollectTests: XCTestCase {
     private func makeService(
         recorder: CollectorRecorder,
         latency: CFTimeInterval = 0.05,
-        stableInterval: TimeInterval = 0.15
+        stableInterval: TimeInterval = 0.15,
+        directoryLister: DownloadsAutoCollectService.DirectoryLister? = nil
     ) -> DownloadsAutoCollectService {
         DownloadsAutoCollectService(
             directoryURL: temporaryDirectory,
             latency: latency,
-            stableInterval: stableInterval
+            stableInterval: stableInterval,
+            directoryLister: directoryLister
         ) { urls in
             await recorder.record(urls)
         }
+    }
+
+    private func waitForProbeLog(
+        _ probe: OrderedDeliveryProbe,
+        timeout: TimeInterval = 5,
+        until predicate: ([String]) -> Bool
+    ) async -> [String] {
+        let deadline = Date().addingTimeInterval(timeout)
+        var log = await probe.snapshot()
+        while Date() < deadline {
+            if predicate(log) { return log }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            log = await probe.snapshot()
+        }
+        return log
     }
 
     func testWatcherCollectsNewFileAfterSizeStabilizes() async throws {
@@ -405,5 +471,224 @@ final class ShelfAutoCollectTests: XCTestCase {
         let fileURL = temporaryDirectory.appendingPathComponent("after-stop.pdf")
         try Data("should not arrive".utf8).write(to: fileURL)
         try await assertNoCollection(recorder, message: "停止后不应继续收集")
+    }
+
+    func testWatcherCollectsFileCreatedBetweenSnapshotAndStreamStart() async throws {
+        let recorder = CollectorRecorder()
+        let existingURL = temporaryDirectory.appendingPathComponent("old.txt")
+        try Data("old".utf8).write(to: existingURL)
+        let raceURL = temporaryDirectory.appendingPathComponent("race.pdf")
+        let lock = NSLock()
+        var didInject = false
+        let lister: DownloadsAutoCollectService.DirectoryLister = { url in
+            let urls = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [])
+            lock.lock()
+            let shouldInject = !didInject
+            didInject = true
+            lock.unlock()
+            if shouldInject {
+                try Data("race".utf8).write(to: raceURL)
+            }
+            return urls
+        }
+        let service = makeService(
+            recorder: recorder,
+            latency: 0.05,
+            stableInterval: 0.15,
+            directoryLister: lister
+        )
+        defer { service.stopSynchronously() }
+
+        service.start()
+        let collected = try await waitForCollected(recorder, count: 1)
+        XCTAssertEqual(collected.map(\.lastPathComponent), ["race.pdf"])
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let all = await recorder.snapshot()
+        XCTAssertEqual(all.map(\.lastPathComponent), ["race.pdf"], "既有文件必须留在基线里")
+    }
+
+    func testFailedRescanKeepsBaselineWithoutCollectingExistingFiles() async throws {
+        let recorder = CollectorRecorder()
+        let existingURL = temporaryDirectory.appendingPathComponent("old.txt")
+        try Data("old".utf8).write(to: existingURL)
+        let lock = NSLock()
+        var shouldFail = false
+        let lister: DownloadsAutoCollectService.DirectoryLister = { url in
+            lock.lock()
+            let fail = shouldFail
+            lock.unlock()
+            if fail { throw CocoaError(.fileReadUnknown) }
+            return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [])
+        }
+        let service = makeService(recorder: recorder, directoryLister: lister)
+        defer { service.stopSynchronously() }
+
+        service.start()
+        try await waitForWatcher(service)
+
+        lock.lock(); shouldFail = true; lock.unlock()
+        service.simulateEventsForTesting(
+            paths: [temporaryDirectory.path],
+            flags: [FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)]
+        )
+        lock.lock(); shouldFail = false; lock.unlock()
+        service.simulateEventsForTesting(
+            paths: [temporaryDirectory.path],
+            flags: [FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)]
+        )
+
+        try await assertNoCollection(
+            recorder,
+            duration: 0.6,
+            message: "读取失败不应清空基线，既有文件不应被收集"
+        )
+    }
+
+    func testRootChangedRebuildsStreamAndTreatsNewRootContentsAsBaseline() async throws {
+        let recorder = CollectorRecorder()
+        let service = makeService(recorder: recorder, latency: 0.2, stableInterval: 0.15)
+        let movedURL = temporaryDirectory
+            .deletingLastPathComponent()
+            .appendingPathComponent(temporaryDirectory.lastPathComponent + "-moved")
+        defer {
+            service.stopSynchronously()
+            try? FileManager.default.removeItem(at: movedURL)
+        }
+
+        service.start()
+        try await waitForWatcher(service)
+
+        try FileManager.default.moveItem(at: temporaryDirectory, to: movedURL)
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        let preExistingURL = temporaryDirectory.appendingPathComponent("already-there.pdf")
+        try Data("preexisting".utf8).write(to: preExistingURL)
+
+        service.simulateEventsForTesting(
+            paths: [temporaryDirectory.path],
+            flags: [FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)]
+        )
+        XCTAssertTrue(service.isWatching, "root 变更后应重建监听流")
+
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let early = await recorder.snapshot()
+        XCTAssertTrue(early.isEmpty, "新目录里已有文件不应被收集: \(early)")
+
+        let freshURL = temporaryDirectory.appendingPathComponent("after-root-change.pdf")
+        try Data("fresh".utf8).write(to: freshURL)
+        let collected = try await waitForCollected(recorder, count: 1)
+        XCTAssertEqual(collected.map(\.lastPathComponent), ["after-root-change.pdf"])
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let all = await recorder.snapshot()
+        XCTAssertEqual(all.map(\.lastPathComponent), ["after-root-change.pdf"])
+    }
+
+    func testWatcherDeliversSeriallyInDiscoveryOrder() async throws {
+        let probe = OrderedDeliveryProbe()
+        let service = DownloadsAutoCollectService(
+            directoryURL: temporaryDirectory,
+            latency: 0.05,
+            stableInterval: 0.15
+        ) { urls in
+            await probe.collect(urls)
+        }
+        defer { service.stopSynchronously() }
+
+        service.start()
+        try await waitForWatcher(service)
+
+        let firstURL = temporaryDirectory.appendingPathComponent("first.pdf")
+        try Data("one".utf8).write(to: firstURL)
+        await probe.waitUntilFirstStarts()
+
+        let secondURL = temporaryDirectory.appendingPathComponent("second.pdf")
+        try Data("two".utf8).write(to: secondURL)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let whileBlocked = await probe.snapshot()
+        XCTAssertEqual(whileBlocked, ["start:first.pdf"], "第二个文件必须等第一个交付完成")
+
+        await probe.releaseFirstDelivery()
+        let log = await waitForProbeLog(probe) { $0.count >= 4 }
+        XCTAssertEqual(log, [
+            "start:first.pdf", "end:first.pdf",
+            "start:second.pdf", "end:second.pdf"
+        ])
+    }
+
+    func testStopCancelsQueuedDeliveryInChain() async throws {
+        let probe = OrderedDeliveryProbe()
+        let service = DownloadsAutoCollectService(
+            directoryURL: temporaryDirectory,
+            latency: 0.05,
+            stableInterval: 0.15
+        ) { urls in
+            await probe.collect(urls)
+        }
+        defer { service.stopSynchronously() }
+
+        service.start()
+        try await waitForWatcher(service)
+
+        let firstURL = temporaryDirectory.appendingPathComponent("first.pdf")
+        try Data("one".utf8).write(to: firstURL)
+        await probe.waitUntilFirstStarts()
+
+        let secondURL = temporaryDirectory.appendingPathComponent("second.pdf")
+        try Data("two".utf8).write(to: secondURL)
+        try await Task.sleep(nanoseconds: 500_000_000)
+
+        service.stopSynchronously()
+        await probe.releaseFirstDelivery()
+        _ = await waitForProbeLog(probe) { $0.contains("end:first.pdf") }
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let log = await probe.snapshot()
+        XCTAssertEqual(log, ["start:first.pdf", "end:first.pdf"], "停止后排队中的交付不应执行")
+    }
+
+    func testStopClearsPendingFileBeforeItSettles() async throws {
+        let recorder = CollectorRecorder()
+        let service = makeService(recorder: recorder, latency: 0.05, stableInterval: 0.3)
+        defer { service.stopSynchronously() }
+
+        service.start()
+        try await waitForWatcher(service)
+
+        let pendingURL = temporaryDirectory.appendingPathComponent("pending.pdf")
+        try Data("not ready".utf8).write(to: pendingURL)
+        try await Task.sleep(nanoseconds: 60_000_000)
+        service.stopSynchronously()
+
+        try await assertNoCollection(recorder, duration: 0.6, message: "停止后待稳定文件不应继续交付")
+    }
+
+    func testRestartAfterStopStartsFreshChainWhileOldCollectorIsHung() async throws {
+        let probe = OrderedDeliveryProbe()
+        let service = DownloadsAutoCollectService(
+            directoryURL: temporaryDirectory,
+            latency: 0.05,
+            stableInterval: 0.15
+        ) { urls in
+            await probe.collect(urls)
+        }
+        defer {
+            service.stopSynchronously()
+            Task { await probe.releaseFirstDelivery() }
+        }
+
+        service.start()
+        try await waitForWatcher(service)
+        let firstURL = temporaryDirectory.appendingPathComponent("first.pdf")
+        try Data("one".utf8).write(to: firstURL)
+        await probe.waitUntilFirstStarts()
+
+        service.stopSynchronously()
+        service.start()
+        try await waitForWatcher(service)
+
+        let secondURL = temporaryDirectory.appendingPathComponent("second.pdf")
+        try Data("two".utf8).write(to: secondURL)
+        let log = await waitForProbeLog(probe) { $0.contains("start:second.pdf") }
+        await probe.releaseFirstDelivery()
+        XCTAssertTrue(log.contains("start:second.pdf"), "重新启动后应启动新链，不必等待卡住的旧交付: \(log)")
+        XCTAssertTrue(log.contains("end:second.pdf"), "第二个文件应完成交付: \(log)")
     }
 }

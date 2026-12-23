@@ -130,6 +130,7 @@ final class ClipboardSearchAndPinTests: XCTestCase {
     func testSearchEscapeActionClearsQueryOrClosesPanel() {
         XCTAssertEqual(ClipboardSearchEscapeAction.forQuery("swift"), .clearQuery)
         XCTAssertEqual(ClipboardSearchEscapeAction.forQuery(""), .closePanel)
+        XCTAssertEqual(ClipboardSearchEscapeAction.forQuery("   \n\t"), .closePanel)
     }
 
     func testSearchStateResetsWhenClipboardBecomesEmpty() {
@@ -366,6 +367,32 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertEqual(manager.clipboardHistory.map(\.id), [duplicate.id])
     }
 
+    func testLoadingDefaultsDeduplicatesSameContentAcrossPinnedAndHistory() throws {
+        Defaults[.persistClipboardHistory] = true
+        let pinnedA = pinned(textItem("shared"))
+        let pinnedB = pinned(textItem("shared"))
+        let sharedHistory = textItem("shared")
+        let duplicateA = textItem("repeat")
+        let duplicateB = textItem("repeat")
+        let unique = textItem("unique")
+        UserDefaults.standard.set(
+            try JSONEncoder().encode([sharedHistory, duplicateA, duplicateB, unique]),
+            forKey: historyKey
+        )
+        UserDefaults.standard.set(
+            try JSONEncoder().encode([pinnedA, pinnedB]),
+            forKey: pinnedKey
+        )
+
+        let manager = ClipboardManager.shared
+        manager.clipboardHistory = []
+        manager.pinnedItems = []
+        manager.loadHistoryFromDefaults()
+
+        XCTAssertEqual(manager.pinnedItems.map(\.id), [pinnedA.id])
+        XCTAssertEqual(manager.clipboardHistory.map(\.id), [duplicateA.id, unique.id])
+    }
+
     // MARK: - Manager persistence
 
     func testPinningPersistsFlagAndUnpinningRestoresHistoryEntry() throws {
@@ -417,6 +444,37 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertTrue(manager.pinnedItems.isEmpty)
         XCTAssertEqual(manager.clipboardHistory.map(\.id), [strayPinned.id])
         XCTAssertEqual(manager.clipboardHistory.first?.isPinned, false)
+    }
+
+    func testUnpinDedupesAgainstPinnedItemsAndRemovesOrphanedImageFiles() throws {
+        Defaults[.persistClipboardHistory] = true
+        let manager = ClipboardManager.shared
+        let png = Data("duplicate-pin-image".utf8)
+        let first = pinned(ClipboardItem(imageData: png))
+        let second = pinned(ClipboardItem(imageData: png))
+        let staleHistory = ClipboardItem(imageData: png)
+
+        let firstFile = try XCTUnwrap(first.imageFileName)
+        let secondFile = try XCTUnwrap(second.imageFileName)
+        let staleFile = try XCTUnwrap(staleHistory.imageFileName)
+        XCTAssertNotEqual(firstFile, secondFile)
+
+        manager.pinnedItems = [first, second]
+        manager.clipboardHistory = [staleHistory]
+
+        manager.unpinItem(first)
+
+        XCTAssertTrue(manager.pinnedItems.isEmpty, "同内容的重复置顶项也应一起清理")
+        XCTAssertEqual(manager.clipboardHistory.map(\.id), [first.id])
+        XCTAssertEqual(manager.clipboardHistory.first?.isPinned, false)
+
+        let directory = ClipboardManager.clipboardDataDirectory
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent(firstFile).path),
+            "未置顶条目仍引用的图片文件必须保留"
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(secondFile).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(staleFile).path))
     }
 
     func testUnpinPinnedImageWithPersistenceOffDeletesFileAndKeepsBytesInMemory() throws {

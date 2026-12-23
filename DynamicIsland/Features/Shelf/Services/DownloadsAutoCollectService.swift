@@ -55,6 +55,7 @@ final class DownloadsAutoCollectService {
     static let shared = DownloadsAutoCollectService()
 
     typealias Collector = ([URL]) async -> Void
+    typealias DirectoryLister = (URL) throws -> [URL]
 
     private let queue = DispatchQueue(label: "com.atoll.shelf-downloads-autocollect", qos: .utility)
     private let queueKey = DispatchSpecificKey<UInt8>()
@@ -63,6 +64,7 @@ final class DownloadsAutoCollectService {
     private let latency: CFTimeInterval
     private let stableInterval: TimeInterval
     private let collector: Collector
+    private let listDirectory: DirectoryLister
 
     // MARK: State confined to `queue`
 
@@ -74,6 +76,8 @@ final class DownloadsAutoCollectService {
     private var lastCollectedSignatures: [String: FileSignature] = [:]
     private var verifyWorkItem: DispatchWorkItem?
     private var collectionTask: Task<Void, Never>?
+    private var activeCollectionTasks: [UUID: Task<Void, Never>] = [:]
+    private var loggedReconcileFailure = false
 
     private struct PendingFile {
         let url: URL
@@ -85,9 +89,10 @@ final class DownloadsAutoCollectService {
         let modifiedAt: Date?
     }
 
+    private static let rootChangedFlag = FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)
+
     private static let rescanEventMask: FSEventStreamEventFlags =
         FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)
-        | FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)
         | FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped)
         | FSEventStreamEventFlags(kFSEventStreamEventFlagKernelDropped)
         | FSEventStreamEventFlags(kFSEventStreamEventFlagEventIdsWrapped)
@@ -96,6 +101,7 @@ final class DownloadsAutoCollectService {
         directoryURL: URL? = nil,
         latency: CFTimeInterval = 0.3,
         stableInterval: TimeInterval = 1.5,
+        directoryLister: DirectoryLister? = nil,
         collector: Collector? = nil
     ) {
         if let directoryURL {
@@ -108,6 +114,9 @@ final class DownloadsAutoCollectService {
         self.latency = latency
         self.stableInterval = stableInterval
         self.collector = collector ?? Self.defaultCollector
+        self.listDirectory = directoryLister ?? { url in
+            try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [])
+        }
         queue.setSpecific(key: queueKey, value: 1)
     }
 
@@ -173,13 +182,33 @@ final class DownloadsAutoCollectService {
             return
         }
 
-        baselinePaths = Set(
-            ((try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil, options: [])) ?? [])
-                .map { $0.standardizedFileURL.path }
-        )
+        let urls: [URL]
+        do {
+            urls = try listDirectory(directoryURL)
+        } catch {
+            NSLog("❌ Failed to list Downloads directory, auto-collect disabled: \(error.localizedDescription)")
+            return
+        }
+        baselinePaths = Set(urls.map { $0.standardizedFileURL.path })
         pending.removeAll()
         lastCollectedSignatures.removeAll()
+        loggedReconcileFailure = false
 
+        guard startStreamOnQueue() else {
+            baselinePaths.removeAll()
+            return
+        }
+
+        // Reconcile the pre-start snapshot with the directory now that the
+        // stream is live: a file created between the snapshot and stream start
+        // was in neither the baseline nor the event stream, and would otherwise
+        // be missed. Files in the original snapshot stay in the baseline.
+        reconcileDirectory()
+        scheduleVerification()
+    }
+
+    @discardableResult
+    private func startStreamOnQueue() -> Bool {
         let box = DownloadsAutoCollectCallbackBox()
         box.service = self
         box.isActive = true
@@ -215,7 +244,7 @@ final class DownloadsAutoCollectService {
             box.isActive = false
             box.service = nil
             NSLog("❌ Failed to create FSEventStream for Downloads auto-collect")
-            return
+            return false
         }
 
         FSEventStreamSetDispatchQueue(stream, queue)
@@ -225,24 +254,27 @@ final class DownloadsAutoCollectService {
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)
             NSLog("❌ Failed to start FSEventStream for Downloads auto-collect")
-            return
+            return false
         }
 
         self.stream = stream
         self.callbackBox = box
         running = true
-
-        // Reconcile the pre-start snapshot with the directory now that the
-        // stream is live: a file created between the snapshot and stream start
-        // was in neither the baseline nor the event stream, and would otherwise
-        // be missed. Files in the original snapshot stay in the baseline.
-        reconcileDirectory()
-        scheduleVerification()
+        return true
     }
 
     private func stopOnQueue() {
         verifyWorkItem?.cancel()
         verifyWorkItem = nil
+        cancelCollectionChain()
+        stopStreamOnQueue()
+        baselinePaths.removeAll()
+        pending.removeAll()
+        lastCollectedSignatures.removeAll()
+        loggedReconcileFailure = false
+    }
+
+    private func stopStreamOnQueue() {
         if let stream {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
@@ -258,13 +290,24 @@ final class DownloadsAutoCollectService {
             // queued on this serial queue has had a chance to run.
             queue.async { _ = box }
         }
-        baselinePaths.removeAll()
-        pending.removeAll()
-        lastCollectedSignatures.removeAll()
     }
 
-    fileprivate func handleEvents(paths: [String], flags: [FSEventStreamEventFlags]) {
+    private func cancelCollectionChain() {
+        collectionTask?.cancel()
+        collectionTask = nil
+        let tasks = Array(activeCollectionTasks.values)
+        activeCollectionTasks.removeAll()
+        for task in tasks {
+            task.cancel()
+        }
+    }
+
+    func handleEvents(paths: [String], flags: [FSEventStreamEventFlags]) {
         guard running else { return }
+        if flags.contains(where: { $0 & Self.rootChangedFlag != 0 }) {
+            restartStreamAfterRootChanged()
+            return
+        }
         var needsRescan = false
         for (index, path) in paths.enumerated() {
             let eventFlags = index < flags.count ? flags[index] : 0
@@ -305,13 +348,19 @@ final class DownloadsAutoCollectService {
 
     /// Bounded, single-level rescan of the watched directory. Used after the
     /// stream starts and on MustScanSubDirs/RootChanged/overflow events.
-    private func reconcileDirectory() {
+    func reconcileDirectory() {
         guard running else { return }
-        let urls = (try? fileManager.contentsOfDirectory(
-            at: directoryURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )) ?? []
+        let urls: [URL]
+        do {
+            urls = try listDirectory(directoryURL)
+        } catch {
+            if !loggedReconcileFailure {
+                loggedReconcileFailure = true
+                NSLog("⚠️ Failed to rescan Downloads directory, keeping baseline: \(error.localizedDescription)")
+            }
+            return
+        }
+        loggedReconcileFailure = false
         let currentPaths = Set(urls.map { $0.standardizedFileURL.path })
         baselinePaths.formIntersection(currentPaths)
         pruneCollectedSignatures(keeping: currentPaths)
@@ -321,6 +370,44 @@ final class DownloadsAutoCollectService {
             guard !baselinePaths.contains(path) else { continue }
             guard ShelfAutoCollectLogic.isDirectChild(url, of: directoryURL) else { continue }
             evaluateCandidate(url: url)
+        }
+    }
+
+    /// Rebuilds the stream after FSEvents reports the watched root changed
+    /// (replaced, renamed or remounted). The replacement directory's current
+    /// contents become the new baseline so pre-existing files stay untouched.
+    private func restartStreamAfterRootChanged() {
+        guard running else { return }
+        stopStreamOnQueue()
+        pending.removeAll()
+        lastCollectedSignatures.removeAll()
+        baselinePaths.removeAll()
+        loggedReconcileFailure = false
+
+        guard fileManager.fileExists(atPath: directoryURL.path) else {
+            NSLog("⚠️ Watched Downloads directory no longer exists: \(directoryURL.path)")
+            return
+        }
+        let urls: [URL]
+        do {
+            urls = try listDirectory(directoryURL)
+        } catch {
+            NSLog("❌ Failed to list Downloads directory after root change: \(error.localizedDescription)")
+            return
+        }
+        baselinePaths = Set(urls.map { $0.standardizedFileURL.path })
+        guard startStreamOnQueue() else {
+            baselinePaths.removeAll()
+            return
+        }
+        reconcileDirectory()
+        scheduleVerification()
+    }
+
+    /// Runs the event handler on the service queue for deterministic tests.
+    func simulateEventsForTesting(paths: [String], flags: [FSEventStreamEventFlags]) {
+        queue.sync {
+            handleEvents(paths: paths, flags: flags)
         }
     }
 
@@ -418,13 +505,23 @@ final class DownloadsAutoCollectService {
     /// downloads are added to the shelf in discovery order.
     private func deliver(_ url: URL) {
         let collector = self.collector
+        let queue = self.queue
         let previous = collectionTask
-        collectionTask = Task.detached(priority: .utility) {
+        let id = UUID()
+        let task = Task.detached(priority: .utility) { [weak self] in
             if let previous {
                 await previous.value
             }
+            defer {
+                queue.async { [weak self] in
+                    self?.activeCollectionTasks.removeValue(forKey: id)
+                }
+            }
+            guard !Task.isCancelled else { return }
             await collector([url])
         }
+        collectionTask = task
+        activeCollectionTasks[id] = task
     }
 
     private static func defaultCollector(_ urls: [URL]) async {

@@ -91,7 +91,7 @@ enum ClipboardSearchEscapeAction: Equatable {
     case closePanel
 
     static func forQuery(_ query: String) -> ClipboardSearchEscapeAction {
-        query.isEmpty ? .closePanel : .clearQuery
+        ClipboardListFilter.normalizedQuery(query).isEmpty ? .closePanel : .clearQuery
     }
 }
 
