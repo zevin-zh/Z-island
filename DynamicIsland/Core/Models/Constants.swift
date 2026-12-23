@@ -563,6 +563,9 @@ extension Defaults.Keys {
         // volume, which reads as data loss.
         static let allowMoveOnDrag = Key<Bool>("allowMoveOnDrag", default: false)
         static let autoRemoveShelfItems = Key<Bool>("autoRemoveShelfItems", default: false)
+        // Off by default: watching ~/Downloads and adding files to the shelf is
+        // opt-in, so existing users only see the shelf change when they ask for it.
+        static let autoCollectDownloadsToShelf = Key<Bool>("autoCollectDownloadsToShelf", default: false)
     
         // MARK: Fullscreen Media Detection
     

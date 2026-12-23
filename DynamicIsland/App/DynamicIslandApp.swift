@@ -51,6 +51,7 @@ struct DynamicNotchApp: App {
         MenuBarExtra(isInserted: $showMenuBarIcon) {
 
             LayoutPicker()
+            AutoCollectDownloadsToggle()
             Divider()
             LaunchAtLoginToggle()
             Divider()
@@ -159,6 +160,20 @@ struct LayoutPicker: View {
     }
 }
 
+/// 菜单里的下载目录自动收集开关：默认关闭，开启后监听 ~/Downloads。
+struct AutoCollectDownloadsToggle: View {
+    @Default(.autoCollectDownloadsToShelf) private var isEnabled
+
+    var body: some View {
+        Toggle(isOn: $isEnabled) {
+            Label("Auto-collect Downloads", systemImage: "arrow.down.circle")
+        }
+        .help("Automatically add new files from the Downloads folder to the shelf.")
+        .accessibilityLabel(Text("Auto-collect Downloads"))
+        .accessibilityHint(Text("Automatically add new files from the Downloads folder to the shelf."))
+    }
+}
+
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
@@ -248,6 +263,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // enableSystemHUD() would not finish before the process dies. Resume it
         // synchronously here so it is never left frozen. (See issue #568.)
         SystemOSDManager.resumeOSDUIHelperForTermination()
+
+        // 退出前先停掉下载目录监听，避免回调在进程收尾时再起任务。
+        DownloadsAutoCollectService.shared.stopSynchronously()
 
         // 暂存架写入有防抖窗口，退出前落到磁盘，避免最后一次改动丢在内存里。
         ShelfPersistenceService.shared.flush()
@@ -568,6 +586,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if Defaults[.enableClipboardManager], !ClipboardManager.shared.isMonitoring {
             ClipboardManager.shared.startMonitoring()
         }
+
+        // 下载目录自动收集：默认关闭，开启后随 app 启动监听。
+        DownloadsAutoCollectService.shared.syncFromDefaults()
     }
 
 
@@ -620,6 +641,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Defaults.publisher(.enableMinimalisticUI, options: []).sink { [weak self] _ in
             // Update window size IMMEDIATELY (no debouncing) to prevent position shift
             self?.updateWindowSizeIfNeeded()
+        }.store(in: &cancellables)
+
+        // 下载目录自动收集开关变化时立即启停监听。
+        Defaults.publisher(.autoCollectDownloadsToShelf, options: []).sink { _ in
+            DownloadsAutoCollectService.shared.syncFromDefaults()
         }.store(in: &cancellables)
         
         // Note: Polling setting removed - now uses event-driven private API detection only

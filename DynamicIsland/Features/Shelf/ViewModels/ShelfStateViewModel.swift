@@ -144,23 +144,18 @@ final class ShelfStateViewModel: ObservableObject {
     }
 
     func add(_ newItems: [ShelfItem]) {
-        guard !newItems.isEmpty else { return }
-        var merged = items
-        // Deduplicate by identityKey while preserving order (existing first)
-        var seen: Set<String> = Set(merged.map { $0.identityKey })
-        var addedIDs: [String] = []
-        for it in newItems where seen.insert(it.identityKey).inserted {
-            merged.append(it)
-            addedIDs.append(it.id.uuidString)
-        }
-        // Every duplicate-only drop would otherwise trigger a save and a publish.
-        guard !addedIDs.isEmpty else { return }
-
-        let trimmed = Self.trimmingToLimit(merged)
-        trimmed.evicted.forEach { $0.cleanupStoredData() }
-
-        items = trimmed.kept
+        let plan = ShelfAutoCollectLogic.merge(existing: items, incoming: newItems)
+        guard !plan.added.isEmpty else { return }
+        plan.evicted.forEach { $0.cleanupStoredData() }
+        items = plan.kept
         invalidateURLCache()
+    }
+
+    /// Entry point for files collected from the Downloads folder. Uses the same
+    /// dedup (path/content identityKey), max-limit eviction and persistence as
+    /// a normal drop, without touching the original file in Downloads.
+    func addAutoCollected(_ newItems: [ShelfItem]) {
+        add(newItems)
     }
 
     func remove(_ item: ShelfItem) {
