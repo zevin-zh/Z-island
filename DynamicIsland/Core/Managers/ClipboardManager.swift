@@ -25,11 +25,12 @@ import Defaults
 
 // Clipboard item data structure
 struct ClipboardItem: Identifiable, Codable {
-    let id = UUID()
+    let id: UUID
     let type: ClipboardItemType
     let timestamp: Date
     let preview: String
     var isPinned: Bool = false
+
     
     /// Image bytes for items captured while history persistence is off.
     ///
@@ -65,6 +66,7 @@ struct ClipboardItem: Identifiable, Codable {
     let rtfData: Data? // RTF is typically small, so we can keep this
     
     init(stringData: String, type: ClipboardItemType) {
+        self.id = UUID()
         self.stringData = stringData
         self.imageFileName = nil
         self.fileURLs = nil
@@ -75,6 +77,7 @@ struct ClipboardItem: Identifiable, Codable {
     }
     
     init(imageData: Data) {
+        self.id = UUID()
         self.stringData = nil
         self.fileURLs = nil
         self.rtfData = nil
@@ -108,6 +111,7 @@ struct ClipboardItem: Identifiable, Codable {
     }
     
     init(fileURLs: [String]) {
+        self.id = UUID()
         self.stringData = nil
         self.imageFileName = nil
         self.fileURLs = fileURLs
@@ -123,6 +127,7 @@ struct ClipboardItem: Identifiable, Codable {
     }
     
     init(rtfData: Data, plainText: String) {
+        self.id = UUID()
         // RTF data is typically small, so we can keep it in UserDefaults
         self.stringData = plainText
         self.imageFileName = nil
@@ -170,6 +175,39 @@ struct ClipboardItem: Identifiable, Codable {
         case .unknown:
             return String(stringData.prefix(50))
         }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, type, timestamp, preview, isPinned
+        case stringData, imageFileName, fileURLs, rtfData
+    }
+
+    /// Legacy payloads predate `id` and `isPinned`; decode them leniently so
+    /// stored history is not dropped and item identity survives relaunches.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        type = try container.decode(ClipboardItemType.self, forKey: .type)
+        timestamp = try container.decode(Date.self, forKey: .timestamp)
+        preview = try container.decode(String.self, forKey: .preview)
+        isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        stringData = try container.decodeIfPresent(String.self, forKey: .stringData)
+        imageFileName = try container.decodeIfPresent(String.self, forKey: .imageFileName)
+        fileURLs = try container.decodeIfPresent([String].self, forKey: .fileURLs)
+        rtfData = try container.decodeIfPresent(Data.self, forKey: .rtfData)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(type, forKey: .type)
+        try container.encode(timestamp, forKey: .timestamp)
+        try container.encode(preview, forKey: .preview)
+        try container.encode(isPinned, forKey: .isPinned)
+        try container.encodeIfPresent(stringData, forKey: .stringData)
+        try container.encodeIfPresent(imageFileName, forKey: .imageFileName)
+        try container.encodeIfPresent(fileURLs, forKey: .fileURLs)
+        try container.encodeIfPresent(rtfData, forKey: .rtfData)
     }
 }
 
@@ -603,9 +641,38 @@ class ClipboardManager: ObservableObject {
         // Update the item to be unpinned and add back to regular history
         var unpinnedItem = item
         unpinnedItem.isPinned = false
-        
+
+        // While history persistence is off, an unpinned item is session-only
+        // again: keep its bytes in memory and remove the file pinning wrote so
+        // it does not outlive the pin on disk.
+        if !Defaults[.persistClipboardHistory], let fileName = unpinnedItem.imageFileName {
+            if let data = unpinnedItem.getImageData() {
+                ClipboardItem.storeInMemoryImage(data, for: unpinnedItem.id)
+            }
+            let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
+            try? FileManager.default.removeItem(at: fileURL)
+            unpinnedItem.imageFileName = nil
+        }
+
+        // Drop stray pinned copies and same-content entries first; otherwise
+        // re-inserting creates duplicate rows and colliding ForEach ids.
+        let duplicates = clipboardHistory.filter {
+            $0.id == unpinnedItem.id || isSameContent($0, unpinnedItem)
+        }
+        for oldItem in duplicates {
+            if let fileName = oldItem.imageFileName,
+               fileName != unpinnedItem.imageFileName {
+                let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+        }
+        clipboardHistory.removeAll {
+            $0.id == unpinnedItem.id || isSameContent($0, unpinnedItem)
+        }
+
         // Add back to regular history at the top
         clipboardHistory.insert(unpinnedItem, at: 0)
+
         
         // Maintain history size limit
         let trimmed = ClipboardHistoryPolicy.trimming(clipboardHistory, limit: maxHistoryItems)
@@ -852,7 +919,7 @@ class ClipboardManager: ObservableObject {
         }
     }
     
-    private func loadHistoryFromDefaults() {
+    func loadHistoryFromDefaults() {
         if Defaults[.persistClipboardHistory] {
             if let data = UserDefaults.standard.data(forKey: "ClipboardHistory"),
                let history = try? JSONDecoder().decode([ClipboardItem].self, from: data) {
@@ -868,6 +935,17 @@ class ClipboardManager: ObservableObject {
            let pinned = try? JSONDecoder().decode([ClipboardItem].self, from: data) {
             pinnedItems = pinned
         }
+
+        // Older builds could leave the same item in both arrays or repeat an
+        // id; normalise on load so the grid never gets duplicate ForEach ids.
+        let pinnedIDs = Set(pinnedItems.map(\.id))
+        clipboardHistory = deduplicatedByID(clipboardHistory).filter { !pinnedIDs.contains($0.id) }
+        pinnedItems = deduplicatedByID(pinnedItems)
+    }
+
+    private func deduplicatedByID(_ items: [ClipboardItem]) -> [ClipboardItem] {
+        var seen = Set<UUID>()
+        return items.filter { seen.insert($0.id).inserted }
     }
 }
 

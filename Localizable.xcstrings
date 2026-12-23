@@ -25455,40 +25455,22 @@
     "Clear search": {
       "comment": "An accessibility label for the button that clears the search field in the sidebar.",
       "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "be": {
           "stringUnit": {
             "state": "needs_review",
             "value": "Ачысціць пошук"
           }
         },
-        "cs": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suche bereinigen"
+            "value": "Suche löschen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "needs_review",
             "value": "Clear search"
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "es": {
@@ -25503,22 +25485,10 @@
             "value": "Borrar búsqueda"
           }
         },
-        "fi": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Effacer la recherche"
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "hi": {
@@ -25527,46 +25497,10 @@
             "value": "खोज साफ़ करें"
           }
         },
-        "hu": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duidelijke zoekopdracht"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
+            "value": "Zoekopdracht wissen"
           }
         },
         "ru": {
@@ -25575,34 +25509,10 @@
             "value": "Очистить поиск"
           }
         },
-        "sv": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "th": {
           "stringUnit": {
             "state": "translated",
             "value": "ล้างการค้นหา"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -83791,22 +83701,10 @@
     },
     "Search clipboard...": {
       "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "be": {
           "stringUnit": {
             "state": "needs_review",
             "value": "Пошук буфера абмену..."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "de": {
@@ -83821,12 +83719,6 @@
             "value": "Search clipboard..."
           }
         },
-        "en-GB": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -83839,22 +83731,10 @@
             "value": "Buscar en el portapapeles..."
           }
         },
-        "fi": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Rechercher dans le presse-papiers…"
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "hi": {
@@ -83863,46 +83743,10 @@
             "value": "क्लिपबोर्ड खोजें..."
           }
         },
-        "hu": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "nl": {
           "stringUnit": {
             "state": "translated",
             "value": "Klembord zoeken..."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "ru": {
@@ -83911,34 +83755,10 @@
             "value": "Искать в буфере обмена..."
           }
         },
-        "sv": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
         "th": {
           "stringUnit": {
             "state": "translated",
             "value": "ค้นหาคลิปบอร์ด..."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "new",
-            "value": ""
           }
         },
         "zh-Hans": {
@@ -108799,7 +108619,7 @@
         "de": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Element lösen"
+            "value": "Anheftung lösen"
           }
         },
         "en": {
@@ -108859,7 +108679,7 @@
         "it": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Sblocca elemento"
+            "value": "Annulla fissaggio"
           }
         },
         "ko": {
@@ -108877,7 +108697,7 @@
         "nl": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Vastzetten van item opheffen"
+            "value": "Vastzetten ongedaan maken"
           }
         },
         "pl": {

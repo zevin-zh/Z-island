@@ -33,10 +33,17 @@ enum ClipboardListFilter {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func isSearching(_ query: String) -> Bool {
+        !normalizedQuery(query).isEmpty
+    }
+
     /// Case- and diacritic-insensitive substring match over everything the card
     /// can show as text: preview, full copied string, and file URLs/names.
     static func matches(_ item: ClipboardItem, query: String) -> Bool {
-        let needle = normalizedQuery(query)
+        matches(item, normalizedQuery: normalizedQuery(query))
+    }
+
+    static func matches(_ item: ClipboardItem, normalizedQuery needle: String) -> Bool {
         guard !needle.isEmpty else { return true }
 
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
@@ -67,13 +74,37 @@ enum ClipboardListFilter {
         let strayPinned = history.filter { $0.isPinned && !pinnedIDs.contains($0.id) }
         let allPinned = pinned + strayPinned
         let allPinnedIDs = Set(allPinned.map(\.id))
+        let needle = normalizedQuery(query)
 
         let regular = history.filter { item in
             guard !item.isPinned, !allPinnedIDs.contains(item.id) else { return false }
-            return category.matches(item.type) && matches(item, query: query)
+            return category.matches(item.type) && matches(item, normalizedQuery: needle)
         }
 
         return Sections(pinned: allPinned, regular: regular)
+    }
+}
+
+/// What Escape should do while the clipboard search field is around.
+enum ClipboardSearchEscapeAction: Equatable {
+    case clearQuery
+    case closePanel
+
+    static func forQuery(_ query: String) -> ClipboardSearchEscapeAction {
+        query.isEmpty ? .closePanel : .clearQuery
+    }
+}
+
+/// Local search-field state rules for the clipboard panel.
+enum ClipboardSearchState {
+    static func resetIfEmpty(
+        hasAnyItems: Bool,
+        searchText: inout String,
+        isSearchFocused: inout Bool
+    ) {
+        guard !hasAnyItems else { return }
+        searchText = ""
+        isSearchFocused = false
     }
 }
 

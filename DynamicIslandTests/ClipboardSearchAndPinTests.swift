@@ -22,7 +22,59 @@ import XCTest
 @testable import Z_island
 
 /// 剪贴板列表的纯逻辑：搜索过滤、置顶优先分组、数量上限驱逐与置顶持久化。
+@MainActor
 final class ClipboardSearchAndPinTests: XCTestCase {
+    private let historyKey = "ClipboardHistory"
+    private let pinnedKey = "ClipboardPinnedItems"
+    private var originalSetting = true
+    private var originalHistory: Data?
+    private var originalPinned: Data?
+    private var originalManagerHistory: [ClipboardItem] = []
+    private var originalManagerPinned: [ClipboardItem] = []
+    private var temporaryDirectory: URL!
+
+    override func setUp() {
+        super.setUp()
+        originalSetting = Defaults[.persistClipboardHistory]
+        originalHistory = UserDefaults.standard.data(forKey: historyKey)
+        originalPinned = UserDefaults.standard.data(forKey: pinnedKey)
+        originalManagerHistory = ClipboardManager.shared.clipboardHistory
+        originalManagerPinned = ClipboardManager.shared.pinnedItems
+
+        temporaryDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AtollClipboardSearchTests-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(
+            at: temporaryDirectory,
+            withIntermediateDirectories: true
+        )
+        ClipboardManager.directoryOverride = temporaryDirectory
+
+        ClipboardManager.shared.clipboardHistory = []
+        ClipboardManager.shared.pinnedItems = []
+    }
+
+    override func tearDown() {
+        if Defaults[.persistClipboardHistory] != originalSetting {
+            Defaults[.persistClipboardHistory] = originalSetting
+            // Let the Defaults observer finish while the directory is still temporary.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        ClipboardManager.shared.clipboardHistory = originalManagerHistory
+        ClipboardManager.shared.pinnedItems = originalManagerPinned
+        ClipboardItem.pruneInMemoryImages(
+            keeping: Set(originalManagerHistory.map(\.id)).union(originalManagerPinned.map(\.id))
+        )
+        restore(originalHistory, forKey: historyKey)
+        restore(originalPinned, forKey: pinnedKey)
+
+        ClipboardManager.directoryOverride = nil
+        if let temporaryDirectory {
+            try? FileManager.default.removeItem(at: temporaryDirectory)
+        }
+        temporaryDirectory = nil
+        super.tearDown()
+    }
+
     private func textItem(_ text: String) -> ClipboardItem {
         ClipboardItem(stringData: text, type: .text)
     }
@@ -31,6 +83,14 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         var copy = item
         copy.isPinned = true
         return copy
+    }
+
+    private func restore(_ data: Data?, forKey key: String) {
+        if let data {
+            UserDefaults.standard.set(data, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     // MARK: - Search
@@ -65,6 +125,38 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertTrue(ClipboardListFilter.matches(item, query: "report-final"))
         XCTAssertTrue(ClipboardListFilter.matches(item, query: "Documents"))
         XCTAssertFalse(ClipboardListFilter.matches(item, query: "spreadsheet"))
+    }
+
+    func testSearchEscapeActionClearsQueryOrClosesPanel() {
+        XCTAssertEqual(ClipboardSearchEscapeAction.forQuery("swift"), .clearQuery)
+        XCTAssertEqual(ClipboardSearchEscapeAction.forQuery(""), .closePanel)
+    }
+
+    func testSearchStateResetsWhenClipboardBecomesEmpty() {
+        var query = "stale"
+        var isSearchFocused = true
+
+        ClipboardSearchState.resetIfEmpty(
+            hasAnyItems: true,
+            searchText: &query,
+            isSearchFocused: &isSearchFocused
+        )
+        XCTAssertEqual(query, "stale")
+        XCTAssertTrue(isSearchFocused)
+
+        ClipboardSearchState.resetIfEmpty(
+            hasAnyItems: false,
+            searchText: &query,
+            isSearchFocused: &isSearchFocused
+        )
+        XCTAssertEqual(query, "")
+        XCTAssertFalse(isSearchFocused)
+    }
+
+    func testIsSearchingIgnoresWhitespaceOnlyQueries() {
+        XCTAssertFalse(ClipboardListFilter.isSearching(""))
+        XCTAssertFalse(ClipboardListFilter.isSearching("  \n\t"))
+        XCTAssertTrue(ClipboardListFilter.isSearching(" swift "))
     }
 
     // MARK: - Sections
@@ -137,6 +229,21 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertTrue(sections.regular.isEmpty)
     }
 
+    func testStrayPinnedHistoryItemIsShownOnceInPinnedSection() {
+        let strayPinned = pinned(textItem("Alpha"))
+        let regular = textItem("Beta")
+
+        let sections = ClipboardListFilter.sections(
+            pinned: [],
+            history: [strayPinned, regular],
+            query: "",
+            category: .all
+        )
+
+        XCTAssertEqual(sections.pinned.map(\.id), [strayPinned.id])
+        XCTAssertEqual(sections.regular.map(\.id), [regular.id])
+    }
+
     // MARK: - Eviction
 
     func testTrimmingProtectsPinnedItemsBeyondTheLimit() {
@@ -182,22 +289,93 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertTrue(result.evicted.isEmpty)
     }
 
+    func testTrimmingNeverEvictsPinnedItemsAtAnyPosition() {
+        let first = textItem("a")
+        let pinned1 = pinned(textItem("p1"))
+        let evicted = textItem("b")
+        let pinned2 = pinned(textItem("p2"))
+        let alsoEvicted = textItem("c")
+
+        let result = ClipboardHistoryPolicy.trimming(
+            [first, pinned1, evicted, pinned2, alsoEvicted],
+            limit: 1
+        )
+
+        XCTAssertEqual(result.kept.map(\.id), [first.id, pinned1.id, pinned2.id])
+        XCTAssertEqual(result.evicted.map(\.id), [evicted.id, alsoEvicted.id])
+    }
+
+    // MARK: - Codable compatibility
+
+    func testLegacyJSONWithoutIDOrPinnedFlagDecodesAndRoundTrips() throws {
+        let legacyHistory = """
+        [
+          {"type":"text","timestamp":0,"preview":"legacy","stringData":"legacy text"},
+          {"type":"text","timestamp":1,"preview":"favorite","stringData":"favorite","isPinned":true}
+        ]
+        """
+        let decoded = try JSONDecoder().decode(
+            [ClipboardItem].self,
+            from: Data(legacyHistory.utf8)
+        )
+
+        XCTAssertEqual(decoded.count, 2)
+        XCTAssertFalse(decoded[0].isPinned)
+        XCTAssertTrue(decoded[1].isPinned)
+        XCTAssertNotEqual(decoded[0].id, decoded[1].id)
+
+        let encoded = try JSONEncoder().encode(decoded)
+        let objects = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [[String: Any]]
+        )
+        XCTAssertNotNil(objects[0]["id"])
+        XCTAssertEqual(objects[0]["isPinned"] as? Bool, false)
+
+        let roundTripped = try JSONDecoder().decode([ClipboardItem].self, from: encoded)
+        XCTAssertEqual(roundTripped.map(\.id), decoded.map(\.id))
+        XCTAssertEqual(roundTripped.map(\.isPinned), [false, true])
+
+        // The pinned list shares ClipboardItem, so legacy pinned payloads must decode too.
+        let legacyPinned = """
+        [{"type":"text","timestamp":0,"preview":"favorite","stringData":"favorite","isPinned":true}]
+        """
+        let pinnedItems = try JSONDecoder().decode(
+            [ClipboardItem].self,
+            from: Data(legacyPinned.utf8)
+        )
+        XCTAssertEqual(pinnedItems.count, 1)
+        XCTAssertTrue(pinnedItems[0].isPinned)
+    }
+
+    func testLoadingDefaultsDecodesPersistedListsAndNormalisesDuplicates() throws {
+        Defaults[.persistClipboardHistory] = true
+        let shared = textItem("shared")
+        let duplicate = textItem("duplicate")
+        let history = [shared, duplicate, duplicate]
+        let pinnedItem = pinned(shared)
+        UserDefaults.standard.set(try JSONEncoder().encode(history), forKey: historyKey)
+        UserDefaults.standard.set(try JSONEncoder().encode([pinnedItem]), forKey: pinnedKey)
+
+        let manager = ClipboardManager.shared
+        manager.clipboardHistory = []
+        manager.pinnedItems = []
+        manager.loadHistoryFromDefaults()
+
+        XCTAssertEqual(manager.pinnedItems.map(\.id), [shared.id])
+        XCTAssertEqual(manager.pinnedItems.first?.isPinned, true)
+        XCTAssertEqual(manager.clipboardHistory.map(\.id), [duplicate.id])
+    }
+
     // MARK: - Manager persistence
 
-    @MainActor
     func testPinningPersistsFlagAndUnpinningRestoresHistoryEntry() throws {
         let manager = ClipboardManager.shared
-        let existingHistory = manager.clipboardHistory
-        let existingPinned = manager.pinnedItems
-        let originalPinnedData = UserDefaults.standard.data(forKey: "ClipboardPinnedItems")
-        let originalHistoryData = UserDefaults.standard.data(forKey: "ClipboardHistory")
+        let originalPinnedData = UserDefaults.standard.data(forKey: pinnedKey)
+        let originalHistoryData = UserDefaults.standard.data(forKey: historyKey)
         let originalSetting = Defaults[.persistClipboardHistory]
-
         defer {
-            manager.clipboardHistory = existingHistory
-            manager.pinnedItems = existingPinned
-            restore(originalPinnedData, forKey: "ClipboardPinnedItems")
-            restore(originalHistoryData, forKey: "ClipboardHistory")
+            restore(originalPinnedData, forKey: pinnedKey)
+            restore(originalHistoryData, forKey: historyKey)
             Defaults[.persistClipboardHistory] = originalSetting
         }
 
@@ -212,10 +390,11 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertEqual(manager.pinnedItems.map(\.id), [item.id])
         XCTAssertEqual(manager.pinnedItems.first?.isPinned, true)
 
-        let storedPinned = try XCTUnwrap(UserDefaults.standard.data(forKey: "ClipboardPinnedItems"))
+        let storedPinned = try XCTUnwrap(UserDefaults.standard.data(forKey: pinnedKey))
         let decodedPinned = try JSONDecoder().decode([ClipboardItem].self, from: storedPinned)
         XCTAssertEqual(decodedPinned.count, 1)
         XCTAssertEqual(decodedPinned.first?.isPinned, true)
+        XCTAssertEqual(decodedPinned.first?.id, item.id)
 
         let storedItem = try XCTUnwrap(manager.pinnedItems.first)
         manager.togglePin(for: storedItem)
@@ -225,11 +404,69 @@ final class ClipboardSearchAndPinTests: XCTestCase {
         XCTAssertEqual(manager.clipboardHistory.first?.isPinned, false)
     }
 
-    private func restore(_ data: Data?, forKey key: String) {
-        if let data {
-            UserDefaults.standard.set(data, forKey: key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+    func testUnpinStrayPinnedItemDoesNotDuplicateRows() {
+        Defaults[.persistClipboardHistory] = false
+        let manager = ClipboardManager.shared
+        let strayPinned = pinned(textItem("stray"))
+        let sameContent = textItem("stray")
+        manager.pinnedItems = []
+        manager.clipboardHistory = [strayPinned, sameContent]
+
+        manager.unpinItem(strayPinned)
+
+        XCTAssertTrue(manager.pinnedItems.isEmpty)
+        XCTAssertEqual(manager.clipboardHistory.map(\.id), [strayPinned.id])
+        XCTAssertEqual(manager.clipboardHistory.first?.isPinned, false)
+    }
+
+    func testUnpinPinnedImageWithPersistenceOffDeletesFileAndKeepsBytesInMemory() throws {
+        Defaults[.persistClipboardHistory] = false
+        let manager = ClipboardManager.shared
+        let png = Data("pin-session-only".utf8)
+        let item = ClipboardItem(imageData: png)
+        XCTAssertNil(item.imageFileName, "persistence off should start session-only")
+        manager.clipboardHistory = [item]
+        manager.pinnedItems = []
+
+        manager.pinItem(item)
+        let pinnedItem = try XCTUnwrap(manager.pinnedItems.first)
+        let fileName = try XCTUnwrap(pinnedItem.imageFileName)
+        let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+
+        // Simulate a restart-free session that only has the file and the pin record.
+        ClipboardItem.pruneInMemoryImages(keeping: [])
+
+        manager.unpinItem(pinnedItem)
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: fileURL.path),
+            "unpinning under persistence-off should remove the pin-created file"
+        )
+        let unpinned = try XCTUnwrap(manager.clipboardHistory.first)
+        XCTAssertEqual(unpinned.id, pinnedItem.id)
+        XCTAssertNil(unpinned.imageFileName)
+        XCTAssertEqual(unpinned.getImageData(), png, "bytes should stay available in memory")
+    }
+
+    func testDeletePinnedItemClearsPinStateAndDeletesFile() throws {
+        Defaults[.persistClipboardHistory] = true
+        let manager = ClipboardManager.shared
+        let item = ClipboardItem(imageData: Data("delete-me".utf8))
+        let fileName = try XCTUnwrap(item.imageFileName)
+        let fileURL = ClipboardManager.clipboardDataDirectory.appendingPathComponent(fileName)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+
+        manager.clipboardHistory = []
+        manager.pinnedItems = []
+        manager.pinItem(item)
+        let pinnedItem = try XCTUnwrap(manager.pinnedItems.first)
+        XCTAssertTrue(manager.clipboardHistory.isEmpty)
+
+        manager.deleteItem(pinnedItem)
+
+        XCTAssertTrue(manager.pinnedItems.isEmpty)
+        XCTAssertTrue(manager.clipboardHistory.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
     }
 }

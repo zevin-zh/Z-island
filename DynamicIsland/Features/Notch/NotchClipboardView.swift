@@ -74,12 +74,13 @@ struct NotchClipboardView: View {
     /// 往下顶 18pt，跟暂存架那条线错开。
 
     var body: some View {
+        let sections = self.sections
         ZStack(alignment: .top) {
             Group {
                 if !hasAnyItems {
                     emptyState
                 } else if sections.isEmpty {
-                    if ClipboardListFilter.normalizedQuery(searchText).isEmpty {
+                    if !ClipboardListFilter.isSearching(searchText) {
                         filteredEmptyState
                     } else {
                         emptyStateContent(message: "No matching items")
@@ -126,7 +127,22 @@ struct NotchClipboardView: View {
         .onChange(of: showClearHistoryAlert) { _, isShowing in
             vm.setAutoCloseSuppression(isShowing, token: autoCloseToken)
         }
+        .onChange(of: hasAnyItems) { _, hasAnyItems in
+            ClipboardSearchState.resetIfEmpty(
+                hasAnyItems: hasAnyItems,
+                searchText: &searchText,
+                isSearchFocused: &isSearchFocused
+            )
+        }
+        .onExitCommand {
+            handleSearchEscape()
+        }
         .onAppear {
+            ClipboardSearchState.resetIfEmpty(
+                hasAnyItems: hasAnyItems,
+                searchText: &searchText,
+                isSearchFocused: &isSearchFocused
+            )
             if Defaults[.enableClipboardManager], !clipboardManager.isMonitoring {
                 clipboardManager.startMonitoring()
             }
@@ -267,6 +283,8 @@ struct NotchClipboardView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.55))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Clear search"))
@@ -285,9 +303,10 @@ struct NotchClipboardView: View {
     }
 
     private func handleSearchEscape() {
-        if !searchText.isEmpty {
+        switch ClipboardSearchEscapeAction.forQuery(searchText) {
+        case .clearQuery:
             searchText = ""
-        } else {
+        case .closePanel:
             isSearchFocused = false
             vm.close()
         }
@@ -384,7 +403,7 @@ struct NotchClipboardView: View {
         .onTapGesture { copy(item) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.type.displayName): \(item.preview)")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isPinned ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { copy(item) }
         .accessibilityAction(named: Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))) {
             clipboardManager.togglePin(for: item)
@@ -467,6 +486,8 @@ struct ClipboardGridCard: View {
                         Image(systemName: isPinned ? "pin.fill" : "pin")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(isPinned ? Color.yellow : Color.white)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainButtonStyle())
                     .help(pinActionTitle)
@@ -477,6 +498,8 @@ struct ClipboardGridCard: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 14))
                                 .foregroundStyle(.white, .black.opacity(0.5))
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(PlainButtonStyle())
                         .help("Delete this item")
