@@ -260,7 +260,6 @@ extension ContentView {
     /// content begins all leave the notch centred where it belongs.
     var menuBarClearanceOffset: CGFloat {
         guard vm.notchState == .closed,
-              !vm.hideOnClosed,
               closedContentWidth > 0,
               let menusRightEdge = menuBarLayout.appMenusRightEdge,
               let screenFrame = getScreenFrame(currentScreenName)

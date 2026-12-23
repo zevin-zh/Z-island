@@ -278,6 +278,7 @@ struct ContentView: View {
         view
             .onAppear {
                 startHiddenEdgeHoverPolling()
+                syncClosedWindowHitTesting()
                 // Deterministic teardown for borderless panels (`.onDisappear` is
                 // unreliable); the window-cleanup path calls this before closing.
                 vm.onViewTeardown = { performViewTeardown() }
@@ -293,6 +294,7 @@ struct ContentView: View {
                 } else {
                     menuBarLayout.stopTracking()
                 }
+                syncClosedWindowHitTesting()
             }
             .onChange(of: hideNonNotchUntilHover) { _, _ in
                 syncClosedWindowHitTesting()

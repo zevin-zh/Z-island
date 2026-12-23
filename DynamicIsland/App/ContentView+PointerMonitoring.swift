@@ -225,7 +225,7 @@ extension ContentView {
     /// 窗口命中，所以关闭态直接让窗口忽略鼠标是安全的；指针真的回到刘海上时
     /// 再恢复，点击展开和拖文件进刘海都照旧。
     func syncClosedWindowHitTesting() {
-        guard let window = NotchBridge.shared.window else { return }
+        guard let window = vm.window else { return }
         // 关掉“悬停展开”时点击是唯一的展开方式，这时不能让窗口忽略鼠标。
         let hoverCanOpen = Defaults[.openNotchOnHover]
         let overNotch = isMouseOverClosedNotchHitArea()

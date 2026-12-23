@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import AppKit
 import Combine
 import Defaults
 import SwiftUI
@@ -41,7 +42,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     /// borderless panels, preventing leaked hover-polling Tasks from accumulating.
     var onViewTeardown: (() -> Void)?
     
-    @Published var hideOnClosed: Bool = true
     @Published var isBatteryPopoverActive: Bool = false
     /// Whether any output picker popover is open.
     ///
@@ -124,6 +124,9 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     
 
     @Published var screen: String?
+
+    /// The panel hosting this view model's `ContentView`.
+    weak var window: NSWindow?
 
     @Published var notchSize: CGSize = getClosedNotchSize()
     @Published var closedNotchSize: CGSize = getClosedNotchSize()

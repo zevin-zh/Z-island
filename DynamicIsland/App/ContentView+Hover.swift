@@ -36,7 +36,7 @@ import UIKit
 extension ContentView {
     func openNotch() {
         // 展开后就要能点、能滚动，把关闭态的忽略鼠标状态退掉。
-        NotchBridge.shared.window?.ignoresMouseEvents = false
+        vm.window?.ignoresMouseEvents = false
         vm.open()
     }
 

@@ -35,10 +35,12 @@ enum ShelfAutoCollectLogic {
         let isHidden: Bool
     }
 
-    /// Size observed at a point in time. A second observation with the same
-    /// size after `requiredStableInterval` means the writer has gone quiet.
+    /// Size and modification time observed at a point in time. A second
+    /// observation with the same size and modification time after
+    /// `requiredStableInterval` means the writer has gone quiet.
     struct StabilityState: Equatable, Sendable {
         let size: Int64
+        let modifiedAt: Date?
         let observedAt: Date
     }
 
@@ -64,26 +66,27 @@ enum ShelfAutoCollectLogic {
         return parent.path == directory.standardizedFileURL.path
     }
 
-    /// Feeds one observed size into the stability check.
+    /// Feeds one observation into the stability check.
     ///
-    /// A first sighting is never stable. While the size keeps changing the
-    /// observation timestamp resets, so a growing download is only accepted
-    /// once its size has stayed put for the whole quiet interval.
+    /// A first sighting is never stable. While either size or modification time
+    /// keeps changing the observation timestamp resets, so an in-place rewrite
+    /// that keeps the same size is not accepted mid-write.
     static func evaluateStability(
         previous: StabilityState?,
         currentSize: Int64,
+        currentModifiedAt: Date?,
         now: Date,
         requiredStableInterval: TimeInterval
     ) -> StabilityOutcome {
         guard let previous else {
             return StabilityOutcome(
-                state: StabilityState(size: currentSize, observedAt: now),
+                state: StabilityState(size: currentSize, modifiedAt: currentModifiedAt, observedAt: now),
                 isStable: false
             )
         }
-        guard previous.size == currentSize else {
+        guard previous.size == currentSize, previous.modifiedAt == currentModifiedAt else {
             return StabilityOutcome(
-                state: StabilityState(size: currentSize, observedAt: now),
+                state: StabilityState(size: currentSize, modifiedAt: currentModifiedAt, observedAt: now),
                 isStable: false
             )
         }

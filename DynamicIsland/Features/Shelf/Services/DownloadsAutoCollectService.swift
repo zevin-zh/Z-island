@@ -20,6 +20,14 @@ import CoreServices
 import Defaults
 import Foundation
 
+/// Heap box passed to the FSEventStream callback. The stream retains it through
+/// the context retain/release callbacks, and callbacks only act while `isActive`
+/// so a block queued right before teardown cannot touch a deallocated service.
+private final class DownloadsAutoCollectCallbackBox {
+    weak var service: DownloadsAutoCollectService?
+    var isActive = false
+}
+
 private func shelfDownloadsFSEventCallback(
     _ streamRef: ConstFSEventStreamRef,
     _ clientInfo: UnsafeMutableRawPointer?,
@@ -29,7 +37,8 @@ private func shelfDownloadsFSEventCallback(
     _ eventIds: UnsafePointer<FSEventStreamEventId>
 ) {
     guard let clientInfo else { return }
-    let service = Unmanaged<DownloadsAutoCollectService>.fromOpaque(clientInfo).takeUnretainedValue()
+    let box = Unmanaged<DownloadsAutoCollectCallbackBox>.fromOpaque(clientInfo).takeUnretainedValue()
+    guard box.isActive, let service = box.service else { return }
     let paths = unsafeBitCast(eventPaths, to: NSArray.self) as? [String] ?? []
     let flags = Array(UnsafeBufferPointer(start: eventFlags, count: numEvents))
     service.handleEvents(paths: paths, flags: flags)
@@ -48,6 +57,7 @@ final class DownloadsAutoCollectService {
     typealias Collector = ([URL]) async -> Void
 
     private let queue = DispatchQueue(label: "com.atoll.shelf-downloads-autocollect", qos: .utility)
+    private let queueKey = DispatchSpecificKey<UInt8>()
     private let fileManager = FileManager.default
     private let directoryURL: URL
     private let latency: CFTimeInterval
@@ -57,11 +67,13 @@ final class DownloadsAutoCollectService {
     // MARK: State confined to `queue`
 
     private var stream: FSEventStreamRef?
+    private var callbackBox: DownloadsAutoCollectCallbackBox?
     private var running = false
     private var baselinePaths: Set<String> = []
     private var pending: [String: PendingFile] = [:]
     private var lastCollectedSignatures: [String: FileSignature] = [:]
     private var verifyWorkItem: DispatchWorkItem?
+    private var collectionTask: Task<Void, Never>?
 
     private struct PendingFile {
         let url: URL
@@ -72,6 +84,13 @@ final class DownloadsAutoCollectService {
         let size: Int64
         let modifiedAt: Date?
     }
+
+    private static let rescanEventMask: FSEventStreamEventFlags =
+        FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)
+        | FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)
+        | FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped)
+        | FSEventStreamEventFlags(kFSEventStreamEventFlagKernelDropped)
+        | FSEventStreamEventFlags(kFSEventStreamEventFlagEventIdsWrapped)
 
     init(
         directoryURL: URL? = nil,
@@ -89,16 +108,26 @@ final class DownloadsAutoCollectService {
         self.latency = latency
         self.stableInterval = stableInterval
         self.collector = collector ?? Self.defaultCollector
+        queue.setSpecific(key: queueKey, value: 1)
     }
 
     deinit {
-        stopSynchronously()
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            stopOnQueue()
+        } else {
+            queue.sync {
+                stopOnQueue()
+            }
+        }
     }
 
     /// True once the FSEventStream is live. Useful for tests waiting on the
     /// async start path.
     var isWatching: Bool {
-        queue.sync { running }
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            return running
+        }
+        return queue.sync { running }
     }
 
     func syncFromDefaults() {
@@ -124,10 +153,14 @@ final class DownloadsAutoCollectService {
     }
 
     /// Used during app termination, where the process is about to exit and the
-    /// stream must be torn down before the callback's `unretained` pointer dies.
+    /// stream must be torn down before the callback's context dies.
     func stopSynchronously() {
-        queue.sync {
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
             stopOnQueue()
+        } else {
+            queue.sync {
+                stopOnQueue()
+            }
         }
     }
 
@@ -147,11 +180,22 @@ final class DownloadsAutoCollectService {
         pending.removeAll()
         lastCollectedSignatures.removeAll()
 
+        let box = DownloadsAutoCollectCallbackBox()
+        box.service = self
+        box.isActive = true
+
         var context = FSEventStreamContext(
             version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
-            retain: nil,
-            release: nil,
+            info: Unmanaged.passUnretained(box).toOpaque(),
+            retain: { info in
+                guard let info else { return nil }
+                Unmanaged<DownloadsAutoCollectCallbackBox>.fromOpaque(info).retain()
+                return UnsafeRawPointer(info)
+            },
+            release: { info in
+                guard let info else { return }
+                Unmanaged<DownloadsAutoCollectCallbackBox>.fromOpaque(info).release()
+            },
             copyDescription: nil
         )
         let flags = FSEventStreamCreateFlags(
@@ -168,12 +212,16 @@ final class DownloadsAutoCollectService {
             latency,
             flags
         ) else {
+            box.isActive = false
+            box.service = nil
             NSLog("❌ Failed to create FSEventStream for Downloads auto-collect")
             return
         }
 
         FSEventStreamSetDispatchQueue(stream, queue)
         guard FSEventStreamStart(stream) else {
+            box.isActive = false
+            box.service = nil
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)
             NSLog("❌ Failed to start FSEventStream for Downloads auto-collect")
@@ -181,7 +229,15 @@ final class DownloadsAutoCollectService {
         }
 
         self.stream = stream
+        self.callbackBox = box
         running = true
+
+        // Reconcile the pre-start snapshot with the directory now that the
+        // stream is live: a file created between the snapshot and stream start
+        // was in neither the baseline nor the event stream, and would otherwise
+        // be missed. Files in the original snapshot stay in the baseline.
+        reconcileDirectory()
+        scheduleVerification()
     }
 
     private func stopOnQueue() {
@@ -194,6 +250,14 @@ final class DownloadsAutoCollectService {
             self.stream = nil
         }
         running = false
+        if let box = callbackBox {
+            box.isActive = false
+            box.service = nil
+            callbackBox = nil
+            // Keep the box alive until any callback block the stream already
+            // queued on this serial queue has had a chance to run.
+            queue.async { _ = box }
+        }
         baselinePaths.removeAll()
         pending.removeAll()
         lastCollectedSignatures.removeAll()
@@ -201,14 +265,19 @@ final class DownloadsAutoCollectService {
 
     fileprivate func handleEvents(paths: [String], flags: [FSEventStreamEventFlags]) {
         guard running else { return }
+        var needsRescan = false
         for (index, path) in paths.enumerated() {
             let eventFlags = index < flags.count ? flags[index] : 0
+            if eventFlags & Self.rescanEventMask != 0 {
+                needsRescan = true
+            }
             let url = URL(fileURLWithPath: path).standardizedFileURL
             let standardizedPath = url.path
 
             if eventFlags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemRemoved) != 0 {
                 baselinePaths.remove(standardizedPath)
                 pending.removeValue(forKey: standardizedPath)
+                lastCollectedSignatures.removeValue(forKey: standardizedPath)
                 continue
             }
             if eventFlags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsDir) != 0 {
@@ -228,19 +297,62 @@ final class DownloadsAutoCollectService {
 
             evaluateCandidate(url: url)
         }
+        if needsRescan {
+            reconcileDirectory()
+        }
         scheduleVerification()
+    }
+
+    /// Bounded, single-level rescan of the watched directory. Used after the
+    /// stream starts and on MustScanSubDirs/RootChanged/overflow events.
+    private func reconcileDirectory() {
+        guard running else { return }
+        let urls = (try? fileManager.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: nil,
+            options: []
+        )) ?? []
+        let currentPaths = Set(urls.map { $0.standardizedFileURL.path })
+        baselinePaths.formIntersection(currentPaths)
+        pruneCollectedSignatures(keeping: currentPaths)
+
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            guard !baselinePaths.contains(path) else { continue }
+            guard ShelfAutoCollectLogic.isDirectChild(url, of: directoryURL) else { continue }
+            evaluateCandidate(url: url)
+        }
+    }
+
+    private func pruneCollectedSignatures(keeping existingPaths: Set<String>) {
+        lastCollectedSignatures = lastCollectedSignatures.filter { existingPaths.contains($0.key) }
+    }
+
+    private func pruneCollectedSignatures() {
+        for path in lastCollectedSignatures.keys where !fileManager.fileExists(atPath: path) {
+            lastCollectedSignatures.removeValue(forKey: path)
+        }
     }
 
     private func evaluateCandidate(url: URL) {
         let path = url.standardizedFileURL.path
         guard let attributes = eligibleAttributes(for: url) else {
             pending.removeValue(forKey: path)
+            if !fileManager.fileExists(atPath: path) {
+                lastCollectedSignatures.removeValue(forKey: path)
+            }
+            return
+        }
+
+        let signature = FileSignature(size: attributes.size, modifiedAt: attributes.modifiedAt)
+        if pending[path] == nil, lastCollectedSignatures[path] == signature {
             return
         }
 
         let outcome = ShelfAutoCollectLogic.evaluateStability(
             previous: pending[path]?.state,
             currentSize: attributes.size,
+            currentModifiedAt: attributes.modifiedAt,
             now: Date(),
             requiredStableInterval: stableInterval
         )
@@ -250,7 +362,6 @@ final class DownloadsAutoCollectService {
         }
 
         pending.removeValue(forKey: path)
-        let signature = FileSignature(size: attributes.size, modifiedAt: attributes.modifiedAt)
         guard lastCollectedSignatures[path] != signature else { return }
         lastCollectedSignatures[path] = signature
         deliver(url)
@@ -258,6 +369,7 @@ final class DownloadsAutoCollectService {
 
     private func verifyPending() {
         verifyWorkItem = nil
+        pruneCollectedSignatures()
         let urls = pending.values.map(\.url)
         for url in urls {
             evaluateCandidate(url: url)
@@ -302,9 +414,15 @@ final class DownloadsAutoCollectService {
         return (Int64(values.fileSize ?? 0), values.contentModificationDate)
     }
 
+    /// Delivers files one after another on a chained task, so simultaneous
+    /// downloads are added to the shelf in discovery order.
     private func deliver(_ url: URL) {
         let collector = self.collector
-        Task.detached(priority: .utility) {
+        let previous = collectionTask
+        collectionTask = Task.detached(priority: .utility) {
+            if let previous {
+                await previous.value
+            }
             await collector([url])
         }
     }

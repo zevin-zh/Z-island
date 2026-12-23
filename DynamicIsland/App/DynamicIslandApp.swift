@@ -384,8 +384,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Rebuilds the notch's CGSSpace membership from the live windows.
     /// This intentionally does not gate on `hideNotchOption == .never`: Space
     /// membership keeps the window anchored while switching desktops, while
-    /// FullscreenMediaDetector/`hideOnClosed` owns whether the closed notch renders
-    /// in fullscreen.
+    /// `hideNonNotchUntilHover` owns whether the closed notch renders on non-notch
+    /// displays.
     @MainActor
     private func syncNotchSpaceMembership() {
         NotchSpaceManager.shared.notchSpace.windows = currentDynamicIslandWindows()
@@ -432,6 +432,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.animationBehavior = .none
         // collectionBehavior is configured in DynamicIslandWindow.init
 
+        viewModel.window = window
         window.contentView = FirstMouseHostingView(
             rootView: ContentView()
                 .environmentObject(viewModel)
@@ -439,7 +440,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         
         NotchBridge.shared.viewModel = viewModel
-        NotchBridge.shared.window = window
         let dropCatcher = NotchFileDropCatcher()
         dropCatcher.frame = NSRect(x: (window.frame.width - 260) / 2,
                                    y: window.frame.height - 44,
@@ -740,14 +740,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 window.alphaValue =
                     self.coordinator.selectedScreen == self.coordinator.preferredScreen ? 1 : 0
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: Notification.Name.showOnAllDisplaysChanged, object: nil, queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.handleShowOnAllDisplaysChanged()
             }
         }
 
@@ -1197,7 +1189,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 extension Notification.Name {
     static let selectedScreenChanged = Notification.Name("SelectedScreenChanged")
     static let notchHeightChanged = Notification.Name("NotchHeightChanged")
-    static let showOnAllDisplaysChanged = Notification.Name("showOnAllDisplaysChanged")
     static let automaticallySwitchDisplayChanged = Notification.Name("automaticallySwitchDisplayChanged")
 }
 
@@ -1221,8 +1212,6 @@ extension CGRect: @retroactive Hashable {
 final class NotchBridge {
     static let shared = NotchBridge()
     weak var viewModel: DynamicIslandViewModel?
-    /// 灵动岛窗口本身，用来做精确的"指针是否在岛上"判定。
-    weak var window: NSWindow?
     /// 文件拖拽进行中：悬停轮询要让路，窗口也别播缓动（否则会跳一下）。
     var isFileDragActive = false
     private init() {}

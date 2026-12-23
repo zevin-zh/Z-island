@@ -20,14 +20,31 @@ import XCTest
 @testable import Z_island
 
 private actor CollectorRecorder {
-    private(set) var urls: [URL] = []
+    struct Delivery: Sendable {
+        let urls: [URL]
+        let sizes: [String: Int64]
+    }
+
+    private(set) var deliveries: [Delivery] = []
 
     func record(_ newURLs: [URL]) {
-        urls.append(contentsOf: newURLs)
+        let sizes = Dictionary(uniqueKeysWithValues: newURLs.compactMap { url -> (String, Int64)? in
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+            return (url.lastPathComponent, Int64(size))
+        })
+        deliveries.append(Delivery(urls: newURLs, sizes: sizes))
     }
 
     func snapshot() -> [URL] {
-        urls
+        deliveries.flatMap(\.urls)
+    }
+
+    func deliveryCount() -> Int {
+        deliveries.count
+    }
+
+    func lastDeliverySizes() -> [String: Int64] {
+        deliveries.last?.sizes ?? [:]
     }
 }
 
@@ -39,19 +56,19 @@ private actor CollectorRecorder {
 final class ShelfAutoCollectTests: XCTestCase {
     private var temporaryDirectory: URL!
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         temporaryDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AtollAutoCollectTests-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
     }
 
-    override func tearDown() {
-        if let temporaryDirectory {
-            try? FileManager.default.removeItem(at: temporaryDirectory)
+    override func tearDownWithError() throws {
+        if let temporaryDirectory, FileManager.default.fileExists(atPath: temporaryDirectory.path) {
+            try FileManager.default.removeItem(at: temporaryDirectory)
         }
         temporaryDirectory = nil
-        super.tearDown()
+        try super.tearDownWithError()
     }
 
     // MARK: - Pure eligibility
@@ -92,40 +109,70 @@ final class ShelfAutoCollectTests: XCTestCase {
 
     func testStabilityRequiresQuietIntervalAndResetsWhenSizeChanges() {
         let start = Date(timeIntervalSince1970: 1_000)
+        let modifiedAt = start.addingTimeInterval(-10)
         let interval: TimeInterval = 1.5
 
         let first = ShelfAutoCollectLogic.evaluateStability(
-            previous: nil, currentSize: 100, now: start, requiredStableInterval: interval
+            previous: nil, currentSize: 100, currentModifiedAt: modifiedAt, now: start,
+            requiredStableInterval: interval
         )
         XCTAssertFalse(first.isStable)
-        XCTAssertEqual(first.state, .init(size: 100, observedAt: start))
+        XCTAssertEqual(first.state, .init(size: 100, modifiedAt: modifiedAt, observedAt: start))
 
         let early = ShelfAutoCollectLogic.evaluateStability(
-            previous: first.state, currentSize: 100, now: start.addingTimeInterval(0.5),
-            requiredStableInterval: interval
+            previous: first.state, currentSize: 100, currentModifiedAt: modifiedAt,
+            now: start.addingTimeInterval(0.5), requiredStableInterval: interval
         )
         XCTAssertFalse(early.isStable)
 
         let stable = ShelfAutoCollectLogic.evaluateStability(
-            previous: early.state, currentSize: 100, now: start.addingTimeInterval(interval),
-            requiredStableInterval: interval
+            previous: early.state, currentSize: 100, currentModifiedAt: modifiedAt,
+            now: start.addingTimeInterval(interval), requiredStableInterval: interval
         )
         XCTAssertTrue(stable.isStable)
 
         let growing = ShelfAutoCollectLogic.evaluateStability(
-            previous: stable.state, currentSize: 120, now: start.addingTimeInterval(interval + 0.1),
-            requiredStableInterval: interval
+            previous: stable.state, currentSize: 120, currentModifiedAt: modifiedAt,
+            now: start.addingTimeInterval(interval + 0.1), requiredStableInterval: interval
         )
         XCTAssertFalse(growing.isStable)
         XCTAssertEqual(growing.state.size, 120)
         XCTAssertEqual(growing.state.observedAt, start.addingTimeInterval(interval + 0.1))
 
         let stableAgain = ShelfAutoCollectLogic.evaluateStability(
-            previous: growing.state, currentSize: 120,
-            now: start.addingTimeInterval(interval * 2 + 0.1),
-            requiredStableInterval: interval
+            previous: growing.state, currentSize: 120, currentModifiedAt: modifiedAt,
+            now: start.addingTimeInterval(interval * 2 + 0.1), requiredStableInterval: interval
         )
         XCTAssertTrue(stableAgain.isStable)
+    }
+
+    func testStabilityResetsWhenModifiedTimeChangesWithSameSize() {
+        let start = Date(timeIntervalSince1970: 2_000)
+        let firstModifiedAt = start.addingTimeInterval(-10)
+        let rewrittenAt = start.addingTimeInterval(0.8)
+        let interval: TimeInterval = 1.5
+
+        let first = ShelfAutoCollectLogic.evaluateStability(
+            previous: nil, currentSize: 100, currentModifiedAt: firstModifiedAt, now: start,
+            requiredStableInterval: interval
+        )
+        XCTAssertFalse(first.isStable)
+
+        // Same size but a newer modification date: the quiet window must reset.
+        let rewritten = ShelfAutoCollectLogic.evaluateStability(
+            previous: first.state, currentSize: 100, currentModifiedAt: rewrittenAt,
+            now: start.addingTimeInterval(interval), requiredStableInterval: interval
+        )
+        XCTAssertFalse(rewritten.isStable)
+        XCTAssertEqual(rewritten.state.size, 100)
+        XCTAssertEqual(rewritten.state.modifiedAt, rewrittenAt)
+        XCTAssertEqual(rewritten.state.observedAt, start.addingTimeInterval(interval))
+
+        let stable = ShelfAutoCollectLogic.evaluateStability(
+            previous: rewritten.state, currentSize: 100, currentModifiedAt: rewrittenAt,
+            now: start.addingTimeInterval(interval + 1.5), requiredStableInterval: interval
+        )
+        XCTAssertTrue(stable.isStable)
     }
 
     // MARK: - Dedup and limit integration
@@ -227,6 +274,24 @@ final class ShelfAutoCollectTests: XCTestCase {
         return await recorder.snapshot()
     }
 
+    /// Polls for a generous window and fails immediately if anything is
+    /// collected, so a buggy collector that eventually delivers cannot pass.
+    private func assertNoCollection(
+        _ recorder: CollectorRecorder,
+        duration: TimeInterval = 1.0,
+        message: String
+    ) async throws {
+        let deadline = Date().addingTimeInterval(duration)
+        while Date() < deadline {
+            let collected = await recorder.snapshot()
+            if !collected.isEmpty {
+                XCTFail("\(message): \(collected)")
+                return
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
     private func makeService(
         recorder: CollectorRecorder,
         latency: CFTimeInterval = 0.05,
@@ -243,22 +308,33 @@ final class ShelfAutoCollectTests: XCTestCase {
 
     func testWatcherCollectsNewFileAfterSizeStabilizes() async throws {
         let recorder = CollectorRecorder()
-        let service = makeService(recorder: recorder)
+        let service = makeService(recorder: recorder, latency: 0.05, stableInterval: 0.3)
         defer { service.stopSynchronously() }
 
         service.start()
         try await waitForWatcher(service)
 
         let fileURL = temporaryDirectory.appendingPathComponent("report.pdf")
-        try Data("first part".utf8).write(to: fileURL)
-        try await Task.sleep(nanoseconds: 60_000_000)
+        let firstPart = Data("first part".utf8)
+        let secondPart = Data(" second part".utf8)
+        try firstPart.write(to: fileURL)
+
+        // Well before the 0.3s quiet deadline nothing may be delivered.
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let early = await recorder.snapshot()
+        XCTAssertTrue(early.isEmpty, "稳定期内不应提前收集: \(early)")
+
         let handle = try FileHandle(forWritingTo: fileURL)
         try handle.seekToEnd()
-        try handle.write(contentsOf: Data(" second part".utf8))
+        try handle.write(contentsOf: secondPart)
         try handle.close()
 
         let collected = try await waitForCollected(recorder, count: 1)
         XCTAssertEqual(collected.map(\.lastPathComponent), ["report.pdf"])
+        let sizes = await recorder.lastDeliverySizes()
+        XCTAssertEqual(sizes["report.pdf"], Int64(firstPart.count + secondPart.count))
+        let deliveryCount = await recorder.deliveryCount()
+        XCTAssertEqual(deliveryCount, 1)
     }
 
     func testWatcherIgnoresTemporaryAndHiddenNames() async throws {
@@ -273,10 +349,7 @@ final class ShelfAutoCollectTests: XCTestCase {
         for (index, name) in names.enumerated() {
             try Data("payload-\(index)".utf8).write(to: temporaryDirectory.appendingPathComponent(name))
         }
-        try await Task.sleep(nanoseconds: 450_000_000)
-
-        let collected = await recorder.snapshot()
-        XCTAssertTrue(collected.isEmpty, "临时/隐藏文件不应被收集: \(collected)")
+        try await assertNoCollection(recorder, message: "临时/隐藏文件不应被收集")
     }
 
     func testWatcherIgnoresFilesAlreadyPresentAtStart() async throws {
@@ -295,9 +368,7 @@ final class ShelfAutoCollectTests: XCTestCase {
         try handle.write(contentsOf: Data("-modified".utf8))
         try handle.close()
 
-        try await Task.sleep(nanoseconds: 450_000_000)
-        let collected = await recorder.snapshot()
-        XCTAssertTrue(collected.isEmpty, "启用前已存在的文件不应被自动收集")
+        try await assertNoCollection(recorder, message: "启用前已存在的文件不应被自动收集")
     }
 
     func testWatcherCollectsRenamedCompletedDownload() async throws {
@@ -310,12 +381,16 @@ final class ShelfAutoCollectTests: XCTestCase {
 
         let tempURL = temporaryDirectory.appendingPathComponent("archive.zip.download")
         let finalURL = temporaryDirectory.appendingPathComponent("archive.zip")
-        try Data("zip-bytes".utf8).write(to: tempURL)
-        try await Task.sleep(nanoseconds: 120_000_000)
+        let payload = Data("zip-bytes".utf8)
+        try payload.write(to: tempURL)
         try FileManager.default.moveItem(at: tempURL, to: finalURL)
 
         let collected = try await waitForCollected(recorder, count: 1)
         XCTAssertEqual(collected.map(\.lastPathComponent), ["archive.zip"])
+        let sizes = await recorder.lastDeliverySizes()
+        XCTAssertEqual(sizes["archive.zip"], Int64(payload.count))
+        let deliveryCount = await recorder.deliveryCount()
+        XCTAssertEqual(deliveryCount, 1)
     }
 
     func testWatcherStopPreventsFurtherCollection() async throws {
@@ -329,9 +404,6 @@ final class ShelfAutoCollectTests: XCTestCase {
 
         let fileURL = temporaryDirectory.appendingPathComponent("after-stop.pdf")
         try Data("should not arrive".utf8).write(to: fileURL)
-        try await Task.sleep(nanoseconds: 450_000_000)
-
-        let collected = await recorder.snapshot()
-        XCTAssertTrue(collected.isEmpty)
+        try await assertNoCollection(recorder, message: "停止后不应继续收集")
     }
 }

@@ -135,7 +135,7 @@ extension ContentView {
         let style = resolvedSneakPeekStyle()
         
         // Original logic for other types
-        let isMusicSneak = coordinator.sneakPeek.type == .music && vm.notchState == .closed && !vm.hideOnClosed && style == .standard
+        let isMusicSneak = coordinator.sneakPeek.type == .music && vm.notchState == .closed && style == .standard
         let isOtherSneak = coordinator.sneakPeek.type != .music && vm.notchState == .closed
 
         return isMusicSneak || isOtherSneak
