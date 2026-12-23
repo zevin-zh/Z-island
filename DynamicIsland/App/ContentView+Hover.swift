@@ -45,18 +45,14 @@ extension ContentView {
             return false
         }
 
-        let horizontalPadding: CGFloat = 8
-        let activationWidth = vm.closedNotchSize.width + horizontalPadding * 2
-        let activationHeight = max(vm.closedNotchSize.height + zeroHeightHoverPadding, 14)
-
         // Follows the rendered content: when a live activity has stepped aside
-         // from the menus, activating at the old centre would arm the notch where
-         // nothing is drawn and refuse the pointer where it is.
-        let activationRect = CGRect(
-            x: screen.frame.midX - activationWidth / 2 + menuBarClearanceOffset,
-            y: screen.frame.maxY - activationHeight,
-            width: activationWidth,
-            height: activationHeight
+        // from the menus, activating at the old centre would arm the notch where
+        // nothing is drawn and refuse the pointer where it is.
+        let activationRect = ExternalDisplayLayout.hiddenHoverActivationRect(
+            profile: DisplayGeometryProfile(screen: screen),
+            closedNotchSize: vm.closedNotchSize,
+            zeroHeightHoverPadding: zeroHeightHoverPadding,
+            clearanceOffset: menuBarClearanceOffset
         )
 
         return activationRect.contains(location)
@@ -90,7 +86,7 @@ extension ContentView {
             withAnimation(Motion.respected(.bouncy.speed(1.2))) {
                 isHovering = true
             }
-
+            syncClosedWindowHitTesting()
             if vm.notchState == .closed && Defaults[.enableHaptics] {
                 triggerHapticIfAllowed()
             }
@@ -170,16 +166,23 @@ extension ContentView {
     /// 指针是否落在"看得见的岛"上：用收起态的刘海尺寸算，不用窗口边框
     /// （窗口带透明边距和阴影，比实际可见区域大一圈）。
     func isPointerNearNotchRegion() -> Bool {
-        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else {
+        guard let screen = NSScreen.screens.first(where: { $0.localizedName == currentScreenName })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first else {
             return false
         }
-        let width = max(vm.closedNotchSize.width, 120)
-        let height = max(vm.closedNotchSize.height, 24)
-        let rect = NSRect(x: screen.frame.midX - width / 2,
-                          y: screen.frame.maxY - height,
-                          width: width,
-                          height: height)
-        return rect.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: externalDisplayStyle
+        )
+        let rect = ExternalDisplayLayout.dragOpenRegion(
+            profile: profile,
+            closedNotchSize: vm.closedNotchSize,
+            mode: mode,
+            clearanceOffset: menuBarClearanceOffset
+        )
+        return rect.contains(NSEvent.mouseLocation)
     }
 
     func shouldRetainHoverAtScreenTopEdge(_ location: NSPoint = NSEvent.mouseLocation) -> Bool {
@@ -200,16 +203,17 @@ extension ContentView {
             return false
         }
 
-        let closedHeight = vm.effectiveClosedNotchHeight + (isHovering ? 8 : 0)
-        let closedWidth = max(vm.closedNotchSize.width + (isHovering ? 8 : 0), 96)
-        let height = closedHeight + 6
-        let width = closedWidth + 24
         // Same shift the content is drawn with, so the hit area stays under it.
-        let minX = screen.frame.midX - width / 2 + menuBarClearanceOffset
-        let minY = screen.frame.maxY - height
+        let rect = ExternalDisplayLayout.closedHitArea(
+            profile: DisplayGeometryProfile(screen: screen),
+            closedNotchSize: vm.closedNotchSize,
+            closedHeight: vm.effectiveClosedNotchHeight,
+            isHovering: isHovering,
+            clearanceOffset: menuBarClearanceOffset
+        )
 
-        return location.x >= minX && location.x <= minX + width
-            && location.y >= minY && location.y <= screen.frame.maxY
+        return location.x >= rect.minX && location.x <= rect.maxX
+            && location.y >= rect.minY && location.y <= rect.maxY
     }
 
     func isPointInsideNotchWindow(_ point: CGPoint = NSEvent.mouseLocation) -> Bool {

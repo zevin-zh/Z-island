@@ -150,22 +150,37 @@ func addShadowPadding(to size: CGSize, isMinimalistic: Bool) -> CGSize {
 ///
 /// Screens with a physical notch always use the standard notch shape.
 func shouldUseDynamicIslandMode(for screenName: String?) -> Bool {
-    guard Defaults[.externalDisplayStyle] == .dynamicIsland else {
-        return false
-    }
-
-    var selectedScreen: NSScreen? = NSScreen.main
-    if let screenName {
-        selectedScreen = NSScreen.screens.first(where: { $0.localizedName == screenName })
-    }
-
-    guard let screen = selectedScreen else {
+    guard let screen = resolvedScreen(named: screenName) else {
         // No screen found — fallback to standard notch
         return false
     }
 
-    // Physical notch screens always use standard notch shape
-    return screen.safeAreaInsets.top <= 0
+    let mode = ExternalDisplayLayout.renderingMode(
+        hasPhysicalNotch: screen.safeAreaInsets.top > 0,
+        externalStyle: Defaults[.externalDisplayStyle]
+    )
+    return mode == .dynamicIsland
+}
+
+/// Resolves a screen by name, or falls back to the main screen when no name is
+/// given. A named screen that is no longer attached resolves to `nil`.
+private func resolvedScreen(named screenName: String?) -> NSScreen? {
+    if let screenName {
+        return NSScreen.screens.first(where: { $0.localizedName == screenName })
+    }
+    return NSScreen.main
+}
+
+extension DisplayGeometryProfile {
+    init(screen: NSScreen) {
+        self.init(
+            frame: screen.frame,
+            visibleFrame: screen.visibleFrame,
+            safeAreaTop: screen.safeAreaInsets.top,
+            auxiliaryTopLeftWidth: screen.auxiliaryTopLeftArea?.width,
+            auxiliaryTopRightWidth: screen.auxiliaryTopRightArea?.width
+        )
+    }
 }
 
 /// Corner radius insets for the Dynamic Island pill shape.
@@ -177,22 +192,28 @@ let dynamicIslandPillCornerRadiusInsets: (opened: CGFloat, closed: (standard: CG
 )
 
 /// Extra window height past `screen.maxY` on physical-notch displays.
-let notchTopScreenBleedAmount: CGFloat = 4
+let notchTopScreenBleedAmount: CGFloat = ExternalDisplayLayout.standardTopScreenBleed
 
 func notchTopScreenBleed(for screenName: String?) -> CGFloat {
-    shouldUseDynamicIslandMode(for: screenName) ? 0 : notchTopScreenBleedAmount
+    guard let screen = resolvedScreen(named: screenName) else {
+        return ExternalDisplayLayout.standardTopScreenBleed
+    }
+    let mode = ExternalDisplayLayout.renderingMode(
+        hasPhysicalNotch: screen.safeAreaInsets.top > 0,
+        externalStyle: Defaults[.externalDisplayStyle]
+    )
+    return ExternalDisplayLayout.topScreenBleed(for: mode)
 }
 
 /// Vertical offset from the top screen edge for the Dynamic Island pill.
 /// Creates a visual gap so the pill floats below the menu bar, mimicking
 /// the iPhone's Dynamic Island detachment from the physical screen edge.
-let dynamicIslandTopOffset: CGFloat = 6
+let dynamicIslandTopOffset: CGFloat = ExternalDisplayLayout.dynamicIslandTopOffset
 
 /// Extra horizontal padding applied OUTSIDE the pill clip shape in Dynamic
 /// Island mode so the drop shadow has room to render without being clipped
 /// by the outer frame constraint.
-let dynamicIslandShadowInset: CGFloat = 14
-
+let dynamicIslandShadowInset: CGFloat = ExternalDisplayLayout.dynamicIslandShadowInset
 enum MusicPlayerImageSizes {
     static let cornerRadiusInset: (opened: CGFloat, closed: CGFloat) = (opened: 13.0, closed: 4.0)
     static let size = (opened: CGSize(width: 90, height: 90), closed: CGSize(width: 20, height: 20))
@@ -213,46 +234,21 @@ func getScreenFrame(_ screen: String? = nil) -> CGRect? {
 }
 
 func getClosedNotchSize(screen: String? = nil) -> CGSize {
-    // Default notch size, to avoid using optionals
-    var notchHeight: CGFloat = Defaults[.nonNotchHeight]
-    var notchWidth: CGFloat = Defaults[.closedNotchWidth]
-
-    var selectedScreen = NSScreen.main
-
-    if let customScreen = screen {
-        selectedScreen = NSScreen.screens.first(where: { $0.localizedName == customScreen })
+    guard let selectedScreen = resolvedScreen(named: screen) else {
+        // No screen available yet — fall back to the stored defaults.
+        return CGSize(width: Defaults[.closedNotchWidth], height: Defaults[.nonNotchHeight])
     }
 
-    // Check if the screen is available
-    if let screen = selectedScreen {
-        // Calculate and set the exact width of the notch
-        if let topLeftNotchpadding: CGFloat = screen.auxiliaryTopLeftArea?.width,
-           let topRightNotchpadding: CGFloat = screen.auxiliaryTopRightArea?.width
-        {
-            notchWidth = screen.frame.width - topLeftNotchpadding - topRightNotchpadding + 4
-            
-            if Defaults[.customizePhysicalNotchWidth] {
-                notchWidth = Defaults[.closedNotchWidth]
-            }
-        }
-
-        // Check if the Mac has a notch
-        if screen.safeAreaInsets.top > 0 {
-            // This is a display WITH a notch - use notch height settings
-            notchHeight = Defaults[.notchHeight]
-            if Defaults[.notchHeightMode] == .matchRealNotchSize {
-                notchHeight = screen.safeAreaInsets.top
-            } else if Defaults[.notchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
-            }
-        } else {
-            // This is a display WITHOUT a notch - use non-notch height settings
-            notchHeight = Defaults[.nonNotchHeight]
-            if Defaults[.nonNotchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
-            }
-        }
-    }
-
-    return .init(width: notchWidth, height: notchHeight)
+    let preferences = NotchMetricsPreferences(
+        closedNotchWidth: Defaults[.closedNotchWidth],
+        notchHeight: Defaults[.notchHeight],
+        nonNotchHeight: Defaults[.nonNotchHeight],
+        notchHeightMode: Defaults[.notchHeightMode],
+        nonNotchHeightMode: Defaults[.nonNotchHeightMode],
+        customizePhysicalNotchWidth: Defaults[.customizePhysicalNotchWidth]
+    )
+    return ExternalDisplayLayout.closedNotchSize(
+        profile: DisplayGeometryProfile(screen: selectedScreen),
+        preferences: preferences
+    )
 }

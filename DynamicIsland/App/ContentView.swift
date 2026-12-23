@@ -294,6 +294,12 @@ struct ContentView: View {
                     menuBarLayout.stopTracking()
                 }
             }
+            .onChange(of: hideNonNotchUntilHover) { _, _ in
+                syncClosedWindowHitTesting()
+            }
+            .onChange(of: externalDisplayStyle) { _, _ in
+                syncClosedWindowHitTesting()
+            }
             .onDisappear {
                 performViewTeardown()
             }

@@ -1,6 +1,248 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Choose how the island looks on displays without a physical notch.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose how the island looks on displays without a physical notch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "选择无物理刘海显示器上的灵动岛外观。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "選擇無物理劉海顯示器上的靈動島外觀。"
+          }
+        }
+      }
+    },
+    "Classic notch shape that blends into the top screen edge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classic notch shape that blends into the top screen edge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "与屏幕顶部边缘融合的经典刘海形状"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "與螢幕頂部邊緣融合的經典劉海形狀"
+          }
+        }
+      }
+    },
+    "Dynamic Island": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dynamic Island"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "灵动岛"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "靈動島"
+          }
+        }
+      }
+    },
+    "External Displays": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Displays"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "外部显示器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "外部顯示器"
+          }
+        }
+      }
+    },
+    "Hide Until Hover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Until Hover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "悬停时才显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "懸停時才顯示"
+          }
+        }
+      }
+    },
+    "Hide the closed island on non-notch displays until the pointer reaches the top edge.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide the closed island on non-notch displays until the pointer reaches the top edge."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "在非刘海屏上隐藏收起的灵动岛，指针移到屏幕顶部边缘时再显示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "在非劉海螢幕上隱藏收起的靈動島，指標移到螢幕頂部邊緣時再顯示。"
+          }
+        }
+      }
+    },
+    "Non-Notch Display Style": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non-Notch Display Style"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "非刘海屏样式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "非劉海螢幕樣式"
+          }
+        }
+      }
+    },
+    "Pill-shaped island with rounded corners, similar to iPhone's Dynamic Island": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pill-shaped island with rounded corners, similar to iPhone's Dynamic Island"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "带有圆角的药丸状岛屿，类似于 iPhone 的灵动岛"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "帶有圓角的藥丸狀島嶼，類似於 iPhone 的靈動島"
+          }
+        }
+      }
+    },
+    "Show on All Displays": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show on All Displays"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "在所有显示器上显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "在所有顯示器上顯示"
+          }
+        }
+      }
+    },
+    "Show the island on all connected displays, including external monitors without a notch.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the island on all connected displays, including external monitors without a notch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "在所有已连接的显示器上显示灵动岛，包括没有刘海的外接显示器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "在所有已連接的顯示器上顯示靈動島，包括沒有劉海的外接顯示器。"
+          }
+        }
+      }
+    },
+    "Standard Notch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard Notch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "标准刘海"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "標準劉海"
+          }
+        }
+      }
+    },
     "Pinned lyric context": {
       "comment": "Pinned lyrics setting in Media settings.",
       "localizations": {

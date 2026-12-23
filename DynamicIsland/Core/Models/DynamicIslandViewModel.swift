@@ -183,9 +183,10 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     
     // Computed property for effective notch height
     var effectiveClosedNotchHeight: CGFloat {
-        let currentScreen = NSScreen.screens.first { $0.localizedName == screen }
-        let noNotchAndFullscreen = hideOnClosed && (currentScreen?.safeAreaInsets.top ?? 0 <= 0 || currentScreen == nil)
-        return noNotchAndFullscreen ? 0 : closedNotchSize.height
+        // The fullscreen-media detector that used to zero this on non-notch
+        // displays is gone. Closed-island visibility there is controlled by
+        // `hideNonNotchUntilHover`, so the island keeps its real closed height.
+        closedNotchSize.height
     }
 
     func isMouseHovering(position: NSPoint = NSEvent.mouseLocation) -> Bool {

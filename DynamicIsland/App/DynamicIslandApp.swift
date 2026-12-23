@@ -52,6 +52,7 @@ struct DynamicNotchApp: App {
 
             LayoutPicker()
             AutoCollectDownloadsToggle()
+            ExternalDisplaySettingsMenu()
             Divider()
             LaunchAtLoginToggle()
             Divider()
@@ -171,6 +172,46 @@ struct AutoCollectDownloadsToggle: View {
         .help("Automatically add new files from the Downloads folder to the shelf.")
         .accessibilityLabel(Text("Auto-collect Downloads"))
         .accessibilityHint(Text("Automatically add new files from the Downloads folder to the shelf."))
+    }
+}
+
+/// 非刘海屏（如外接显示器）上的显示方式：是否显示、形态与是否悬停才显示。
+struct ExternalDisplaySettingsMenu: View {
+    @Default(.showOnAllDisplays) private var showOnAllDisplays
+    @Default(.externalDisplayStyle) private var externalDisplayStyle
+    @Default(.hideNonNotchUntilHover) private var hideNonNotchUntilHover
+
+    var body: some View {
+        Menu {
+            Toggle(isOn: $showOnAllDisplays) {
+                Label("Show on All Displays", systemImage: "display.2")
+            }
+            .help("Show the island on all connected displays, including external monitors without a notch.")
+            .accessibilityLabel(Text("Show on All Displays"))
+            .accessibilityHint(Text("Show the island on all connected displays, including external monitors without a notch."))
+
+            Divider()
+
+            Picker(selection: $externalDisplayStyle) {
+                ForEach(ExternalDisplayStyle.allCases) { style in
+                    Text(style.localizedName).tag(style)
+                }
+            } label: {
+                Label("Non-Notch Display Style", systemImage: "rectangle.inset.filled")
+            }
+            .help("Choose how the island looks on displays without a physical notch.")
+            .accessibilityLabel(Text("Non-Notch Display Style"))
+            .accessibilityHint(Text("Choose how the island looks on displays without a physical notch."))
+
+            Toggle(isOn: $hideNonNotchUntilHover) {
+                Label("Hide Until Hover", systemImage: "eye.slash")
+            }
+            .help("Hide the closed island on non-notch displays until the pointer reaches the top edge.")
+            .accessibilityLabel(Text("Hide Until Hover"))
+            .accessibilityHint(Text("Hide the closed island on non-notch displays until the pointer reaches the top edge."))
+        } label: {
+            Label("External Displays", systemImage: "display")
+        }
     }
 }
 
@@ -418,22 +459,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if changeAlpha {
             window.alphaValue = 0
         }
-        
-        let screenFrame = screen.frame
-        let topBleed = notchTopScreenBleed(for: screen.localizedName)
-        let centerX = screenFrame.origin.x + (screenFrame.width / 2)
-        let roundedWidth = window.frame.width.rounded()
-        let roundedHeight = window.frame.height.rounded()
-        let newX = (centerX - (roundedWidth / 2)).rounded()
-        let newY = (screenFrame.maxY + topBleed - roundedHeight).rounded()
 
-        window.setFrame(NSRect(
-            x: newX,
-            y: newY,
-            width: roundedWidth,
-            height: roundedHeight
-        ), display: false)
-        
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: Defaults[.externalDisplayStyle]
+        )
+        let targetFrame = ExternalDisplayLayout.windowFrame(
+            windowSize: window.frame.size,
+            profile: profile,
+            mode: mode,
+            clampToScreen: false
+        )
+        window.setFrame(targetFrame, display: false)
+
         if changeAlpha {
             window.alphaValue = 1
         }
@@ -486,14 +525,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     /// Adds Dynamic Island shadow/top insets on non-notch screens, or top bleed on physical-notch screens.
     private func adjustedSizeForScreen(_ baseSize: CGSize, screen: NSScreen) -> CGSize {
-        var adjusted = baseSize
-        if shouldUseDynamicIslandMode(for: screen.localizedName) {
-            adjusted.width += dynamicIslandShadowInset * 2
-            adjusted.height += dynamicIslandTopOffset
-        } else {
-            adjusted.height += notchTopScreenBleed(for: screen.localizedName)
-        }
-        return adjusted
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: Defaults[.externalDisplayStyle]
+        )
+        return ExternalDisplayLayout.adjustedWindowSize(base: baseSize, mode: mode)
     }
 
     func ensureWindowSize(_ size: CGSize, animated: Bool, force: Bool = false) {
@@ -521,16 +558,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func resizeWindow(_ window: NSWindow, on screen: NSScreen, to size: CGSize, animated: Bool) {
-        let screenFrame = screen.frame
-        let topBleed = notchTopScreenBleed(for: screen.localizedName)
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: Defaults[.externalDisplayStyle]
+        )
         // Clamp width to screen width so the notch never extends beyond screen edges on scaled displays
-        let clampedWidth = min(size.width, screenFrame.width).rounded()
-        let maxHeight = screenFrame.height + topBleed
-        let clampedHeight = min(size.height, maxHeight).rounded()
-        let centerX = screenFrame.midX
-        let newX = (centerX - (clampedWidth / 2)).rounded()
-        let newY = (screenFrame.maxY + topBleed - clampedHeight).rounded()
-        let targetFrame = NSRect(x: newX, y: newY, width: clampedWidth, height: clampedHeight)
+        let targetFrame = ExternalDisplayLayout.windowFrame(
+            windowSize: size,
+            profile: profile,
+            mode: mode,
+            clampToScreen: true
+        )
 
         // `open()` intentionally requests a forced resize so every display is
         // considered, but an unchanged frame still needs no AppKit display
@@ -643,6 +682,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateWindowSizeIfNeeded()
         }.store(in: &cancellables)
 
+        // 外接屏样式变化时立即按新的样式重算窗口尺寸与位置。
+        Defaults.publisher(.externalDisplayStyle, options: []).sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateWindowSizeIfNeeded()
+            }
+        }.store(in: &cancellables)
+
+        // 菜单开关直接生效；旧的通知入口也走同一个处理函数。
+        Defaults.publisher(.showOnAllDisplays, options: []).sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleShowOnAllDisplaysChanged()
+            }
+        }.store(in: &cancellables)
+
         // 下载目录自动收集开关变化时立即启停监听。
         Defaults.publisher(.autoCollectDownloadsToShelf, options: []).sink { _ in
             DownloadsAutoCollectService.shared.syncFromDefaults()
@@ -693,18 +746,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: Notification.Name.showOnAllDisplaysChanged, object: nil, queue: nil
         ) { [weak self] _ in
-            guard let self = self else { return }
-            self.cleanupWindows(shouldInvert: true)
-
-            if !Defaults[.showOnAllDisplays] {
-                // 拔外接屏、合盖那一瞬间 `screens` 可能是空的，别强解。
-                guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-                let viewModel = self.vm
-                let window = self.createDynamicIslandWindow(for: screen, with: viewModel)
-                self.window = window
-                self.adjustWindowPosition(changeAlpha: true)
-            } else {
-                self.adjustWindowPosition()
+            Task { @MainActor [weak self] in
+                self?.handleShowOnAllDisplaysChanged()
             }
         }
 
@@ -1018,6 +1061,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // 而剪贴板在两种布局下都是岛内页签，没有对应的独立视图，按下去没有反应。
     // 相关注册代码一并清掉，避免看起来“有这个功能”。
     
+    private func handleShowOnAllDisplaysChanged() {
+        cleanupWindows(shouldInvert: true)
+
+        if !Defaults[.showOnAllDisplays] {
+            // 拔外接屏、合盖那一瞬间 `screens` 可能是空的，别强解。
+            guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+            let viewModel = self.vm
+            let window = createDynamicIslandWindow(for: screen, with: viewModel)
+            self.window = window
+            adjustWindowPosition(changeAlpha: true)
+        } else {
+            adjustWindowPosition()
+        }
+    }
+
+
     func deviceHasNotch() -> Bool {
         if #available(macOS 12.0, *) {
             for screen in NSScreen.screens {

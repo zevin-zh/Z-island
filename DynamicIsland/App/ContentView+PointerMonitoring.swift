@@ -229,7 +229,10 @@ extension ContentView {
         // 关掉“悬停展开”时点击是唯一的展开方式，这时不能让窗口忽略鼠标。
         let hoverCanOpen = Defaults[.openNotchOnHover]
         let overNotch = isMouseOverClosedNotchHitArea()
-        let shouldIgnore = vm.notchState == .closed && hoverCanOpen && !overNotch
+            || (shouldHideUntilHover && hiddenHoverActivationContainsMouse())
+        let hiddenUntilHover = shouldHideUntilHover && !isHovering
+        let shouldIgnore = vm.notchState == .closed
+            && (hiddenUntilHover || (hoverCanOpen && !overNotch))
         guard window.ignoresMouseEvents != shouldIgnore else { return }
         window.ignoresMouseEvents = shouldIgnore
     }
@@ -278,8 +281,8 @@ extension ContentView {
 
         if vm.notchState == .open && !shouldPreventAutoClose() {
             vm.close()
-            // 收起后立刻退回“只在刘海上接收鼠标”，不用等下一次鼠标移动。
-            syncClosedWindowHitTesting()
         }
+        // 收起后立刻退回“只在刘海上接收鼠标”，不用等下一次鼠标移动。
+        syncClosedWindowHitTesting()
     }
 }
