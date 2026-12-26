@@ -46,7 +46,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     /// Whether any output picker popover is open.
     ///
     /// Four separate views can present one of these -- the media output and
-    /// AirPlay pickers, in both the standard and minimalistic players -- and they
+    /// AirPlay pickers in the media player -- and they
     /// all used to assign this directly. Whichever ran last won, so closing one
     /// picker cleared the flag while another was still open and let the notch
     /// auto-close underneath it. Presenters register instead, and the flag stays
@@ -111,8 +111,6 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     }
 
     private func focusClipboardTabIfNeeded() {
-        // 简约模式没有默认布局的页签栏，不抢焦点。
-        guard !Defaults[.enableMinimalisticUI] else { return }
         guard Defaults[.enableClipboardManager] else { return }
         guard let lastCopyDate = ClipboardManager.shared.lastCopiedItemDate else { return }
         guard Date().timeIntervalSince(lastCopyDate) <= clipboardFocusWindow else { return }
@@ -163,14 +161,13 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             .store(in: &cancellables)
         
 
-        Defaults.publisher(.openNotchWidth, options: [])
+        Defaults.publisher(.externalDisplayStyle, options: [])
             .map { $0.newValue }
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
                 guard self.notchState == .open else { return }
-                guard !Defaults[.enableMinimalisticUI] else { return }
                 let updatedTarget = self.calculateDynamicNotchSize()
                 guard self.notchSize != updatedTarget else { return }
                 withAnimation(Motion.respected(.smooth)) {
@@ -178,7 +175,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
                 }
                 if let delegate = AppDelegate.shared {
                     delegate.ensureWindowSize(
-                        addShadowPadding(to: updatedTarget, isMinimalistic: false),
+                        addShadowPadding(to: updatedTarget),
                         animated: true,
                         force: false
                     )
@@ -214,7 +211,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
         let applyWindowResize: () -> Void = {
             guard let delegate = AppDelegate.shared else { return }
             delegate.ensureWindowSize(
-                addShadowPadding(to: targetSize, isMinimalistic: Defaults[.enableMinimalisticUI]),
+                addShadowPadding(to: targetSize),
                 animated: false,
                 force: true
             )
@@ -234,8 +231,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     }
     
     private func calculateDynamicNotchSize() -> CGSize {
-        let baseSize = Defaults[.enableMinimalisticUI] ? minimalisticOpenNotchSize(isDynamicIslandMode: shouldUseDynamicIslandMode(for: screen)) : openNotchSize
-        return baseSize
+        return openNotchSize
     }
 
     func close() {

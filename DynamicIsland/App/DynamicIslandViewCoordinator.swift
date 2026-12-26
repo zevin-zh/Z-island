@@ -144,30 +144,6 @@ class DynamicIslandViewCoordinator: ObservableObject {
     
     private init() {
         selectedScreen = preferredScreen
-        Defaults.publisher(.enableMinimalisticUI)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] change in
-                self?.handleMinimalisticModeChange(change.newValue)
-            }
-            .store(in: &cancellables)
-
-        // Observe all tab-affecting settings to enforce minimum notch width
-        Publishers.MergeMany(
-            Defaults.publisher(.showStandardMediaControls).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.showMirror).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.dynamicShelf).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.enableClipboardManager).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.clipboardDisplayMode).map { _ in () }.eraseToAnyPublisher(),
-            Defaults.publisher(.enableMinimalisticUI).map { _ in () }.eraseToAnyPublisher()
-        )
-        .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
-        .sink { _ in
-            enforceMinimumNotchWidth()
-        }
-        .store(in: &cancellables)
-
-        // Enforce minimum width on launch for existing configurations
-        enforceMinimumNotchWidth()
     }
 
     var isHoverOpenSuppressed: Bool {
@@ -178,12 +154,6 @@ class DynamicIslandViewCoordinator: ObservableObject {
         hoverOpenSuppressedUntil = Date().addingTimeInterval(max(0, duration))
     }
 
-    private func handleMinimalisticModeChange(_ isEnabled: Bool) {
-        guard isEnabled else { return }
-        withAnimation(Motion.respected(.smooth)) {
-            currentView = .shelf
-        }
-    }
 
     
     func toggleSneakPeek(

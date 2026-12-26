@@ -45,9 +45,6 @@ struct TabSelectionView: View {
     @StateObject private var quickShareService = QuickShareService.shared
     @Default(.quickShareProvider) private var quickShareProvider
     @State private var showQuickSharePopover = false
-    @Default(.showMirror) private var showMirror
-    @Default(.showStandardMediaControls) private var showStandardMediaControls
-    @Default(.enableMinimalisticUI) private var enableMinimalisticUI
     @Namespace var animation
     
     private var tabs: [TabModel] {
@@ -57,7 +54,6 @@ struct TabSelectionView: View {
             tabsArray.append(TabModel(label: "Shelf", icon: "tray.fill", view: .shelf))
         }
 
-        // 剪贴板在默认布局和简约布局下都是独立页签。
         if Defaults[.enableClipboardManager] {
             tabsArray.append(TabModel(label: "Clipboard", icon: "doc.on.clipboard", view: .clipboard))
         }
@@ -106,12 +102,7 @@ struct TabSelectionView: View {
         }
     }
 
-    private var homeTabVisible: Bool {
-        if enableMinimalisticUI {
-            return true
-        }
-        return showStandardMediaControls || showMirror
-    }
+    private var homeTabVisible: Bool { true }
 
     private func isSelected(_ tab: TabModel) -> Bool {
         return coordinator.currentView == tab.view

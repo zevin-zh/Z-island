@@ -50,7 +50,6 @@ struct DynamicNotchApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $showMenuBarIcon) {
 
-            LayoutPicker()
             AutoCollectDownloadsToggle()
             HapticFeedbackToggle()
             HoverPreviewExpansionToggle()
@@ -127,40 +126,6 @@ struct LaunchAtLoginToggle: View {
             // user toggled the login item from System Settings.
             sync()
         }
-    }
-}
-
-/// 在默认布局与简约布局之间切换。
-///
-/// 两套布局的展开尺寸不同，而窗口尺寸只在开岛时算一次；所以岛上还开着时
-/// 先把它收起，免得切换后停在上一个布局的尺寸上。
-struct LayoutPicker: View {
-    // 必须用 @Default 持有：只读 `Defaults[...]` 不会让视图订阅变化，
-    // 菜单里的对号就会停在打开菜单时的旧值上。
-    @Default(.enableMinimalisticUI) private var isMinimalistic
-
-    private var layout: Binding<Bool> {
-        Binding(
-            get: { isMinimalistic },
-            set: { newValue in
-                // 避免重复写入触发一轮没必要的窗口重算。
-                guard isMinimalistic != newValue else { return }
-                if AppDelegate.shared?.vm.notchState == .open {
-                    AppDelegate.shared?.vm.close()
-                }
-                isMinimalistic = newValue
-            }
-        )
-    }
-
-    var body: some View {
-        Picker(selection: layout) {
-            Text("Default Layout").tag(false)
-            Text("Minimal Layout").tag(true)
-        } label: {
-            Label("Layout", systemImage: "rectangle.3.group")
-        }
-        .pickerStyle(.inline)
     }
 }
 
@@ -289,8 +254,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
     private var windowsHiddenForLock = false
     
-    // Debouncing mechanism for window size updates
-    private var windowSizeUpdateWorkItem: DispatchWorkItem?
 
 //    var closeNotchWorkItem: DispatchWorkItem?
 //    private var previousScreens: [NSScreen]?
@@ -299,20 +262,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 //    // Debouncing mechanism for window size updates
 //    private var windowSizeUpdateWorkItem: DispatchWorkItem?
     
-    private func debouncedUpdateWindowSize() {
-        // Cancel any existing work item
-        windowSizeUpdateWorkItem?.cancel()
-        
-        // Create new work item with delay
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.updateWindowSizeIfNeeded()
-        }
-        
-        // Store reference and schedule
-        windowSizeUpdateWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: workItem)
-    }
-
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
     }
@@ -358,8 +307,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 暂存架写入有防抖窗口，退出前落到磁盘，避免最后一次改动丢在内存里。
         ShelfPersistenceService.shared.flush()
 
-        // Cancel any pending window size updates
-        windowSizeUpdateWorkItem?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
     
@@ -560,15 +507,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let inlineSneakPeekWidth: CGFloat = 460
             return CGSize(width: inlineSneakPeekWidth, height: vm.effectiveClosedNotchHeight)
         }
-        // Use minimalistic or normal size based on settings
-        var baseSize = Defaults[.enableMinimalisticUI] ? minimalisticOpenNotchSize(isDynamicIslandMode: shouldUseDynamicIslandMode(for: vm.screen)) : openNotchSize
-        
-        let result = addShadowPadding(
-            to: baseSize,
-            isMinimalistic: Defaults[.enableMinimalisticUI]
-        )
-
-        return result
+        return addShadowPadding(to: openNotchSize)
     }
     /// Adds Dynamic Island shadow/top insets on non-notch screens, or top bleed on physical-notch screens.
     private func adjustedSizeForScreen(_ baseSize: CGSize, screen: NSScreen) -> CGSize {
@@ -703,10 +642,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }.store(in: &cancellables)
 
 
-        Defaults.publisher(.openNotchWidth, options: []).sink { [weak self] _ in
-            self?.debouncedUpdateWindowSize()
-        }.store(in: &cancellables)
-
         Defaults.publisher(.enableShortcuts, options: []).sink { change in
             Task { @MainActor in
                 KeyboardShortcuts.isEnabled = change.newValue
@@ -723,12 +658,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }.store(in: &cancellables)
         
-        // Observe minimalistic UI setting changes - trigger window resize
-        Defaults.publisher(.enableMinimalisticUI, options: []).sink { [weak self] _ in
-            // Update window size IMMEDIATELY (no debouncing) to prevent position shift
-            self?.updateWindowSizeIfNeeded()
-        }.store(in: &cancellables)
-
         // 外接屏样式变化时立即按新的样式重算窗口尺寸与位置。
         Defaults.publisher(.externalDisplayStyle, options: []).sink { [weak self] _ in
             Task { @MainActor [weak self] in

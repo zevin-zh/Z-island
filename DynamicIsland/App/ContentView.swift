@@ -87,7 +87,6 @@ struct ContentView: View {
 
     @Default(.showNotHumanFace) var showNotHumanFace
     @Default(.useModernCloseAnimation) var useModernCloseAnimation
-    @Default(.enableMinimalisticUI) var enableMinimalisticUI
 
 
     private func runAfter(_ delay: TimeInterval, _ action: @escaping @Sendable @MainActor () -> Void) {
@@ -113,9 +112,8 @@ struct ContentView: View {
         NotchLayout()
             // 展开态高度钉死：剪贴板清空后内部内容会塌成 0 高，
             // 而 .background(.black) + .clipShape 跟着内容走，不钉住就会
-            // 塌成直角矩形。高度来源必须和窗口一致（dynamicNotchSize，
-            // 简约模式下是 minimalisticOpenNotchSize），用全局 openNotchSize
-            // 会比窗口高出阴影边距，底部被窗口裁掉。
+            // 塌成直角矩形。高度来源必须和窗口一致（dynamicNotchSize），
+            // 不能包含窗口阴影边距，否则底部会被窗口裁掉。
             .background {
                 GeometryReader { geo in
                     Color.clear
@@ -167,14 +165,14 @@ struct ContentView: View {
     }
 
     private var closedContainerHorizontalPadding: CGFloat {
-        activeCornerRadiusInsets.closed.bottom
+        cornerRadiusInsets.closed.bottom
     }
 
     var openContainerHorizontalPadding: CGFloat {
         if Defaults[.cornerRadiusScaling] {
-            return activeCornerRadiusInsets.opened.top - 5
+            return cornerRadiusInsets.opened.top - 5
         }
-        return activeCornerRadiusInsets.opened.bottom - 5
+        return cornerRadiusInsets.opened.bottom - 5
     }
 
     /// 三阶段（收起 / 悬停微扩 / 完全展开）统一的显式内框尺寸。

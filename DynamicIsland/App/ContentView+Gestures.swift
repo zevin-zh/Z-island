@@ -54,7 +54,7 @@ extension ContentView {
         HapticFeedbackService.shared.perform()
     }
     
-    // Estimate the height required for minimalistic overrides (notably web content) and clamp it to the notch bounds.
+    // Estimate the height required for content overrides (notably web content) and clamp it to the notch bounds.
     
     // MARK: - Gesture Handling
     

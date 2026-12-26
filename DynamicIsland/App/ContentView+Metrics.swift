@@ -36,7 +36,7 @@ import UIKit
 extension ContentView {
     // Dynamic sizing based on view type and graph count with smooth transitions
     var dynamicNotchSize: CGSize {
-        let baseSize = Defaults[.enableMinimalisticUI] ? minimalisticOpenNotchSize(isDynamicIslandMode: isDynamicIslandMode) : openNotchSize
+        let baseSize = openNotchSize
 
         // When inline sneak peek is active in closed notch, use the wider inline width
         // so the outer maxWidth frame doesn't clip the expanded content
@@ -57,8 +57,7 @@ extension ContentView {
             let inlineWidth: CGFloat = airPodsListeningModeSneakActive
                 ? InlineHUD.airPodsListeningModeWidth(
                     closedNotchWidth: vm.closedNotchSize.width,
-                    gestureProgress: gestureProgress,
-                    minimalistic: Defaults[.enableMinimalisticUI]
+                    gestureProgress: gestureProgress
                 ) + notchHorizontalPadding * 2
                 : 460
             return CGSize(width: max(baseSize.width, inlineWidth), height: baseSize.height)
@@ -100,12 +99,12 @@ extension ContentView {
 
     var notchHorizontalPadding: CGFloat {
         guard vm.notchState == .open else {
-            return activeCornerRadiusInsets.closed.bottom
+            return cornerRadiusInsets.closed.bottom
         }
         if Defaults[.cornerRadiusScaling] {
-            return activeCornerRadiusInsets.opened.top - 5
+            return cornerRadiusInsets.opened.top - 5
         }
-        return activeCornerRadiusInsets.opened.bottom - 5
+        return cornerRadiusInsets.opened.bottom - 5
     }
 
     var bodyHoverAreaPadding: CGFloat {
@@ -135,26 +134,17 @@ extension ContentView {
         )
     }
     
-    // Use minimalistic corner radius ONLY when opened, keep normal when closed
-    var activeCornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) {
-        if enableMinimalisticUI {
-            // Keep normal closed corner radius, use minimalistic when opened
-            return (opened: minimalisticCornerRadiusInsets.opened, closed: cornerRadiusInsets.closed)
-        }
-        return cornerRadiusInsets
-    }
-    
     var currentShadowPadding: CGFloat {
-        notchShadowPaddingValue(isMinimalistic: enableMinimalisticUI)
+        notchShadowPadding
     }
 
     var currentNotchShape: NotchShape {
         let topRadius = (vm.notchState == .open && Defaults[.cornerRadiusScaling])
-            ? activeCornerRadiusInsets.opened.top
-            : activeCornerRadiusInsets.closed.top
+            ? cornerRadiusInsets.opened.top
+            : cornerRadiusInsets.closed.top
         let bottomRadius = (vm.notchState == .open && Defaults[.cornerRadiusScaling])
-            ? activeCornerRadiusInsets.opened.bottom
-            : activeCornerRadiusInsets.closed.bottom
+            ? cornerRadiusInsets.opened.bottom
+            : cornerRadiusInsets.closed.bottom
         return NotchShape(topCornerRadius: topRadius, bottomCornerRadius: bottomRadius)
     }
 
@@ -219,12 +209,10 @@ extension ContentView {
     var currentPillShape: DynamicIslandPillShape {
         let radius: CGFloat
         if vm.notchState == .open {
-            radius = enableMinimalisticUI
-                ? minimalisticCornerRadiusInsets.opened.top
-                : dynamicIslandPillCornerRadiusInsets.opened
+            radius = dynamicIslandPillCornerRadiusInsets.opened
         } else {
             // Use half the closed height for a true capsule shape
-            radius = max((vm.hoverPreviewSize?.height ?? vm.closedNotchSize.height) / 2, dynamicIslandPillCornerRadiusInsets.closed.standard)
+            radius = max((vm.hoverPreviewSize?.height ?? vm.closedNotchSize.height) / 2, dynamicIslandPillCornerRadiusInsets.closed)
         }
         return DynamicIslandPillShape(cornerRadius: radius)
     }

@@ -17,6 +17,7 @@
 		A1B2C3D4E5F60718293A4B5C /* ShelfItemLimitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* ShelfItemLimitTests.swift */; };
 
 		F1A2B3C4D5E6F70819AB2C3D /* ShelfPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F70819AB2C3E /* ShelfPersistenceTests.swift */; };
+		A1B2C3D4E5F60718293B0012 /* UnifiedNotchLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293B0011 /* UnifiedNotchLayoutTests.swift */; };
 		A1B2C3D4E5F60718293A4F01 /* ShelfAutoCollectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4F02 /* ShelfAutoCollectTests.swift */; };
 		A1B2C3D4E5F60718293A4F11 /* ExternalDisplayLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4F12 /* ExternalDisplayLayoutTests.swift */; };
 		A1B2C3D4E5F60718293A4C01 /* MotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4C02 /* MotionTests.swift */; };
@@ -98,6 +99,7 @@
 		D1A2B3C4D5E6F70819AB2C4E /* SystemHUDPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemHUDPlacementTests.swift; sourceTree = "<group>"; };
 
 		F1A2B3C4D5E6F70819AB2C3E /* ShelfPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfPersistenceTests.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293B0011 /* UnifiedNotchLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedNotchLayoutTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4F02 /* ShelfAutoCollectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfAutoCollectTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4F12 /* ExternalDisplayLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalDisplayLayoutTests.swift; sourceTree = "<group>"; };
 		DAA671E7B1B26733F02166C5 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -200,6 +202,7 @@
 				D1A2B3C4D5E6F70819AB2C4E /* SystemHUDPlacementTests.swift */,
 
 				F1A2B3C4D5E6F70819AB2C3E /* ShelfPersistenceTests.swift */,
+				A1B2C3D4E5F60718293B0011 /* UnifiedNotchLayoutTests.swift */,
 				A1B2C3D4E5F60718293A4F02 /* ShelfAutoCollectTests.swift */,
 				A1B2C3D4E5F60718293A4F12 /* ExternalDisplayLayoutTests.swift */,
 				A1B2C3D4E5F60718293A4F22 /* HapticFeedbackTests.swift */,
@@ -451,6 +454,7 @@
 				D1A2B3C4D5E6F70819AB2C4D /* SystemHUDPlacementTests.swift in Sources */,
 
 				F1A2B3C4D5E6F70819AB2C3D /* ShelfPersistenceTests.swift in Sources */,
+				A1B2C3D4E5F60718293B0012 /* UnifiedNotchLayoutTests.swift in Sources */,
 				A1B2C3D4E5F60718293A4F01 /* ShelfAutoCollectTests.swift in Sources */,
 				A1B2C3D4E5F60718293A4F11 /* ExternalDisplayLayoutTests.swift in Sources */,
 				A1B2C3D4E5F60718293A4F21 /* HapticFeedbackTests.swift in Sources */,

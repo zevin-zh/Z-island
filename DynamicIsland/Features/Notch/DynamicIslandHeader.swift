@@ -23,7 +23,6 @@ struct DynamicIslandHeader: View {
     @EnvironmentObject var vm: DynamicIslandViewModel
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
     @ObservedObject var shelfState = ShelfStateViewModel.shared
-    @Default(.enableMinimalisticUI) var enableMinimalisticUI
     
     /// Point size per symbol, so the row reads as one size.
     ///
@@ -62,7 +61,7 @@ struct DynamicIslandHeader: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack {
-                if true {   // 简约模式也显示标签栏（只含暂存架/剪贴板）
+                do {
                     let shouldShowTabs = coordinator.alwaysShowTabs || vm.notchState == .open || !shelfState.items.isEmpty
                     if shouldShowTabs {
                         TabSelectionView()
@@ -79,8 +78,8 @@ struct DynamicIslandHeader: View {
             if vm.notchState == .open {
                 let spacerWidth = min(vm.closedNotchSize.width, 300)
                 Rectangle()
-                    .fill(enableMinimalisticUI ? .clear : (NSScreen.screens
-                        .first(where: { $0.localizedName == coordinator.selectedScreen })?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear))
+                    .fill(NSScreen.screens
+                        .first(where: { $0.localizedName == coordinator.selectedScreen })?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear)
                     .frame(width: spacerWidth)
                     .mask {
                         NotchShape()

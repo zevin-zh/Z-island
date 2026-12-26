@@ -28,103 +28,35 @@ let downloadSneakSize: CGSize = .init(width: 65, height: 1)
 let batterySneakSize: CGSize = .init(width: 160, height: 1)
 
 
+// MARK: - Unified Open Size
+
+let unifiedOpenNotchBaseWidth: CGFloat = 540
+let unifiedOpenNotchHeight: CGFloat = 184
+let unifiedMinimumOpenNotchWidth: CGFloat = 420
+let unifiedOpenNotchScreenMargin: CGFloat = 60
+
+/// Single unified open size shared by both standard notch and Dynamic Island
+/// pill presentations. Clamped on narrow screens so it never crowds the edges.
+func unifiedOpenNotchSize(screenWidth: CGFloat?) -> CGSize {
+    guard let screenWidth, screenWidth > 0 else {
+        return CGSize(width: unifiedOpenNotchBaseWidth, height: unifiedOpenNotchHeight)
+    }
+    let width = max(
+        unifiedMinimumOpenNotchWidth,
+        min(unifiedOpenNotchBaseWidth, screenWidth - unifiedOpenNotchScreenMargin)
+    )
+    return CGSize(width: width, height: unifiedOpenNotchHeight)
+}
+
 var openNotchSize: CGSize {
-    let storedWidth = Defaults[.openNotchWidth]
-    let minWidth = currentRecommendedMinimumNotchWidth()
-    let maxWidth = maxAllowedNotchWidth()
-    let width = min(max(storedWidth, minWidth), maxWidth)
-    return .init(width: width, height: 200)
+    unifiedOpenNotchSize(screenWidth: NSScreen.main?.frame.width)
 }
 
-/// Maximum notch width based on the current screen's point width.
-/// Prevents the notch from extending beyond the screen on scaled displays.
-func maxAllowedNotchWidth(for screenName: String? = nil) -> CGFloat {
-    let screen: NSScreen?
-    if let screenName {
-        screen = NSScreen.screens.first { $0.localizedName == screenName }
-    } else {
-        screen = NSScreen.main
-    }
-    guard let screenWidth = screen?.frame.width, screenWidth > 0 else {
-        return 900
-    }
-    return max(screenWidth - 60, 400)
-}
-
-/// Convenience for the main screen.
-func maxAllowedNotchWidth() -> CGFloat {
-    maxAllowedNotchWidth(for: nil)
-}
-
-// MARK: - Tab-Based Notch Width
-
-/// Counts the number of currently enabled standard notch tabs.
-/// Mirrors the tab-building logic in ``TabSelectionView``.
-func enabledStandardTabCount() -> Int {
-    var count = 0
-
-    // Home tab
-    if Defaults[.showStandardMediaControls] || Defaults[.showMirror] {
-        count += 1
-    }
-
-    // Shelf tab
-    if Defaults[.dynamicShelf] {
-        count += 1
-    }
-
-    // Clipboard tab
-    if Defaults[.enableClipboardManager] {
-        count += 1
-    }
-
-    return count
-}
-
-/// Returns the recommended minimum notch width for the given tab count.
-func recommendedMinimumNotchWidth(forTabCount count: Int) -> CGFloat {
-    if count >= 6 { return 770 }
-    if count >= 5 { return 690 }
-    return 640
-}
-
-/// Returns the recommended minimum notch width for the current tab configuration.
-func currentRecommendedMinimumNotchWidth() -> CGFloat {
-    recommendedMinimumNotchWidth(forTabCount: enabledStandardTabCount())
-}
-
-/// Enforces the minimum notch width based on current tab count.
-/// Also clamps to screen width so the notch never exceeds the display.
-/// Only adjusts when not in minimalistic mode.
-func enforceMinimumNotchWidth() {
-    guard !Defaults[.enableMinimalisticUI] else { return }
-    let minWidth = currentRecommendedMinimumNotchWidth()
-    let maxWidth = maxAllowedNotchWidth()
-    var width = Defaults[.openNotchWidth]
-    if width < minWidth { width = minWidth }
-    if width > maxWidth { width = maxWidth }
-    if Defaults[.openNotchWidth] != width {
-        Defaults[.openNotchWidth] = width
-    }
-}
-private let minimalisticBaseOpenNotchSize: CGSize = .init(width: 420, height: 180)
 /// Headroom the extension tabs may grow beyond the base open height.
 let notchAdditionalRowHeadroom: CGFloat = 132
-let notchShadowPaddingStandard: CGFloat = 18
-let notchShadowPaddingMinimalistic: CGFloat = 12
+let notchShadowPadding: CGFloat = 16
 
-@MainActor
-func minimalisticOpenNotchSize(isDynamicIslandMode: Bool) -> CGSize {
-    var size = minimalisticBaseOpenNotchSize
-
-    if isDynamicIslandMode {
-        size.width = 340 // Reduced from 420 for a narrower pill
-        size.height = 144 // Exact height of the minimalistic music player view
-    }
-    return size
-}
-let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
-let minimalisticCornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 35, bottom: 35), closed: cornerRadiusInsets.closed)
+let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 20, bottom: 24), closed: (top: 6, bottom: 14))
 
 /// Height of the inline lyrics line shown under the artist name on the home tab.
 ///
@@ -133,12 +65,8 @@ let minimalisticCornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), cl
 /// growing the notch. Handing that height back keeps the controls from being
 /// crowded when lyrics are on.
 
-func notchShadowPaddingValue(isMinimalistic: Bool) -> CGFloat {
-    isMinimalistic ? notchShadowPaddingMinimalistic : notchShadowPaddingStandard
-}
-
-func addShadowPadding(to size: CGSize, isMinimalistic: Bool) -> CGSize {
-    CGSize(width: size.width, height: size.height + notchShadowPaddingValue(isMinimalistic: isMinimalistic))
+func addShadowPadding(to size: CGSize) -> CGSize {
+    CGSize(width: size.width, height: size.height + notchShadowPadding)
 }
 
 /// Determines whether a specific screen should render the Dynamic Island pill
@@ -186,9 +114,9 @@ extension DisplayGeometryProfile {
 /// Corner radius insets for the Dynamic Island pill shape.
 /// - closed: half the closed notch height for a true capsule look
 /// - opened: generous radius for smooth expanded pill
-let dynamicIslandPillCornerRadiusInsets: (opened: CGFloat, closed: (standard: CGFloat, minimalistic: CGFloat)) = (
+let dynamicIslandPillCornerRadiusInsets: (opened: CGFloat, closed: CGFloat) = (
     opened: 24,
-    closed: (standard: 16, minimalistic: 16)
+    closed: 16
 )
 
 /// Extra window height past `screen.maxY` on physical-notch displays.
