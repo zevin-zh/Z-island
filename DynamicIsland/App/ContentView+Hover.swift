@@ -34,12 +34,30 @@ import UIKit
 #endif
 
 extension ContentView {
+    /// 悬停微扩 / 撤回共用的弹簧曲线。
+    var previewContainerSpring: Animation {
+        .spring(response: 0.27, dampingFraction: 0.88)
+    }
+
+    /// 完全展开弹簧：与 ContentView 的展开动画一致，预览 -> 展开交接只用这一条曲线。
+    var openContainerSpring: Animation {
+        if useModernCloseAnimation {
+            return .spring(response: 0.46, dampingFraction: 0.84, blendDuration: 0.2)
+        }
+        return .spring(response: 0.42, dampingFraction: 1.0, blendDuration: 0)
+    }
+
     func openNotch() {
-        // 点击/手动打开立即展开，不走 0.5s 预览等待，同时清掉预览残留。
-        cancelHoverPreviewAndPendingOpen(animated: false)
+        // 取消待触发的悬停任务，但绝不在 withAnimation(nil) 里单独把预览尺寸抹成 nil。
+        // vm.open() 会把 hoverPreviewSize = nil 与 notchState = .open 放在同一个事务里，
+        // 外层容器尺寸因此从当前预览尺寸直接弹簧插值到展开尺寸，不会先塌回收起态再弹开。
+        hoverTask?.cancel()
+        hoverPreviewPolicy.cancel()
         // 展开后就要能点、能滚动，把关闭态的忽略鼠标状态退掉。
         vm.window?.ignoresMouseEvents = false
-        vm.open()
+        withAnimation(Motion.respected(openContainerSpring)) {
+            vm.open()
+        }
     }
 
     func cancelHoverPreviewAndPendingOpen(animated: Bool = true) {
@@ -47,7 +65,7 @@ extension ContentView {
         hoverPreviewPolicy.cancel()
         guard vm.hoverPreviewSize != nil else { return }
         if animated {
-            withAnimation(Motion.respected(.spring(response: 0.28, dampingFraction: 0.88))) {
+            withAnimation(Motion.respected(previewContainerSpring)) {
                 vm.hoverPreviewSize = nil
             }
         } else {
@@ -87,13 +105,9 @@ extension ContentView {
             mode: mode,
             clearanceOffset: menuBarClearanceOffset
         )
-        let width = previewSize.width + 4
-        let height = previewSize.height + 4
-        let rect = CGRect(
-            x: closedRect.midX - width / 2,
-            y: closedRect.maxY - height,
-            width: width,
-            height: height
+        let rect = HoverPreviewContainerGeometry.previewHitRect(
+            closedRect: closedRect,
+            previewSize: previewSize
         )
         return frameContainsPointIncludingTopEdge(rect, location)
     }
@@ -175,7 +189,7 @@ extension ContentView {
                 reducedMotion: Motion.isReduced
             )
             if let previewSize = schedule.previewSize {
-                withAnimation(Motion.respected(.spring(response: 0.28, dampingFraction: 0.86))) {
+                withAnimation(Motion.respected(previewContainerSpring)) {
                     vm.hoverPreviewSize = previewSize
                 }
             }

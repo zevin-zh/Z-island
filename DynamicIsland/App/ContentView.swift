@@ -77,6 +77,8 @@ struct ContentView: View {
     @State var isHovering: Bool = false
     @State var hoverHapticPolicy = HoverHapticTriggerPolicy()
     @State var hoverPreviewPolicy = HoverPreviewPolicy()
+    /// 首次未设显式宽高时量到的收起态内容自然尺寸；之后所有阶段都用显式尺寸，杜绝 nil 跳变。
+    @State var closedNaturalInnerSize: CGSize? = nil
     @State var hoverClickMonitor: Any?
     @State var hoverClickLocalMonitor: Any?
     @State var hiddenEdgeHoverPollingTask: Task<Void, Never>?
@@ -114,13 +116,21 @@ struct ContentView: View {
             // 塌成直角矩形。高度来源必须和窗口一致（dynamicNotchSize，
             // 简约模式下是 minimalisticOpenNotchSize），用全局 openNotchSize
             // 会比窗口高出阴影边距，底部被窗口裁掉。
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { recordClosedNaturalInnerSize(geo.size) }
+                        .onChange(of: geo.size) { _, newSize in
+                            recordClosedNaturalInnerSize(newSize)
+                        }
+                }
+            }
             .frame(
-                width: vm.notchState == .closed
-                    ? vm.hoverPreviewSize.map { max(0, $0.width - notchHorizontalPadding * 2) }
-                    : nil,
-                height: vm.notchState == .open ? dynamicNotchSize.height : vm.hoverPreviewSize?.height,
-                alignment: vm.notchState == .open ? .top : .center
+                width: containerInnerFrameSize?.width,
+                height: containerInnerFrameSize?.height,
+                alignment: .top
             )
+            .animation(containerFrameAnimation, value: containerInnerFrameSize)
             .frame(alignment: .top)
             .padding(.horizontal, notchHorizontalPadding)
             .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
@@ -134,7 +144,11 @@ struct ContentView: View {
                 if !isIslandMode {
                     Rectangle()
                         .fill(.black)
-                        .frame(height: notchTopScreenBleedAmount)
+                        .frame(
+                            height: HoverPreviewContainerGeometry.topBleedOverlayHeight(
+                                bleed: notchTopScreenBleedAmount
+                            )
+                        )
                 }
             }
             .compositingGroup()
@@ -150,6 +164,51 @@ struct ContentView: View {
             .padding(.bottom, isIslandMode ? dynamicIslandShadowInset : 0)
             .padding(.top, pillTopOffset)
             .accessibilityIdentifier("AtollNotch")
+    }
+
+    private var closedContainerHorizontalPadding: CGFloat {
+        activeCornerRadiusInsets.closed.bottom
+    }
+
+    var openContainerHorizontalPadding: CGFloat {
+        if Defaults[.cornerRadiusScaling] {
+            return activeCornerRadiusInsets.opened.top - 5
+        }
+        return activeCornerRadiusInsets.opened.bottom - 5
+    }
+
+    /// 三阶段（收起 / 悬停微扩 / 完全展开）统一的显式内框尺寸。
+    /// 只在启动首帧尚未测到自然尺寸时返回 nil（走原始自适应布局），之后绝不回到 nil。
+    var containerInnerFrameSize: CGSize? {
+        if vm.notchState == .open {
+            return HoverPreviewContainerGeometry.openInnerSize(
+                openSize: dynamicNotchSize,
+                openHorizontalPadding: openContainerHorizontalPadding
+            )
+        }
+        if let previewSize = vm.hoverPreviewSize {
+            return HoverPreviewContainerGeometry.previewInnerSize(
+                previewSize: previewSize,
+                closedHorizontalPadding: closedContainerHorizontalPadding
+            )
+        }
+        return closedNaturalInnerSize
+    }
+
+    private var containerFrameAnimation: Animation? {
+        if vm.notchState == .open {
+            return Motion.respected(openContainerSpring)
+        }
+        return Motion.respected(previewContainerSpring)
+    }
+
+    func recordClosedNaturalInnerSize(_ size: CGSize) {
+        guard closedNaturalInnerSize == nil,
+              vm.notchState == .closed,
+              vm.hoverPreviewSize == nil,
+              !coordinator.firstLaunch,
+              size.width > 0, size.height > 0 else { return }
+        closedNaturalInnerSize = size
     }
 
     private var configuredMainLayout: some View {
@@ -221,7 +280,10 @@ struct ContentView: View {
             })
             .onChange(of: vm.notchState) { _, newState in
                 if newState == .open {
-                    cancelHoverPreviewAndPendingOpen(animated: false)
+                    // 只取消延迟任务，不要另开 withAnimation(nil) 清空预览尺寸——
+                    // openNotch() 已在同一动画事务里把尺寸推向展开目标。
+                    hoverTask?.cancel()
+                    hoverPreviewPolicy.cancel()
                 }
                 // Reset hover state when notch state changes
                 if newState == .closed && isHovering {

@@ -228,7 +228,7 @@ extension ContentView {
         guard let window = vm.window else { return }
         // 关掉“悬停展开”时点击是唯一的展开方式，这时不能让窗口忽略鼠标。
         let hoverCanOpen = Defaults[.openNotchOnHover]
-        let overNotch = isMouseOverClosedNotchHitArea()
+        let overNotch = isMouseOverActiveClosedHoverArea()
             || (shouldHideUntilHover && hiddenHoverActivationContainsMouse())
         let hiddenUntilHover = shouldHideUntilHover && !isHovering
         let shouldIgnore = vm.notchState == .closed
@@ -273,7 +273,7 @@ extension ContentView {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard !self.isMouseOverClosedNotchHitArea(),
+                guard !self.isMouseOverActiveClosedHoverArea(),
                       !self.shouldRetainHoverAtScreenTopEdge(),
                       !NotchHoverExitPolicy.shouldIgnoreHoverExit(
                           notchState: self.vm.notchState,

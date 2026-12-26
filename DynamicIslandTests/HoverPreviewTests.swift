@@ -211,4 +211,87 @@ final class HoverPreviewTests: XCTestCase {
             canOpen: true
         )
     }
+
+
+    // MARK: - Continuous container geometry (top anchored, no nil handoff)
+
+    func testPreviewAndOpenFrameSizesKeepTopAnchoredAndGrowDownward() {
+        let closedHPadding: CGFloat = 14
+        let closedInner = CGSize(width: 220, height: 25) // closedW ~200 + face/padding
+        let previewTarget = HoverPreviewPolicy.previewTargetSize(closedSize: closed)
+        let previewInner = HoverPreviewContainerGeometry.previewInnerSize(
+            previewSize: previewTarget,
+            closedHorizontalPadding: closedHPadding
+        )
+
+        let closedOuter = HoverPreviewContainerGeometry.topAnchoredOuterRect(
+            innerSize: closedInner,
+            horizontalPadding: closedHPadding
+        )
+        let previewOuter = HoverPreviewContainerGeometry.topAnchoredOuterRect(
+            innerSize: previewInner,
+            horizontalPadding: closedHPadding
+        )
+
+        XCTAssertEqual(previewOuter.minY, closedOuter.minY, accuracy: 1e-9, "Top edge must never drift")
+        XCTAssertEqual(previewOuter.midX, closedOuter.midX, accuracy: 1e-9)
+        XCTAssertGreaterThan(previewOuter.height, closedOuter.height)
+        XCTAssertGreaterThan(previewOuter.width, closedOuter.width)
+        XCTAssertGreaterThan(previewOuter.maxY, closedOuter.maxY, "Growth extends downward")
+
+        // Revert before 0.5s returns to the exact closed rect.
+        let revertedOuter = HoverPreviewContainerGeometry.topAnchoredOuterRect(
+            innerSize: closedInner,
+            horizontalPadding: closedHPadding
+        )
+        XCTAssertEqual(revertedOuter, closedOuter)
+
+        // Open target matches the full-open outer black geometry (openSize + 24h / +12v).
+        let openSize = CGSize(width: 640, height: 200)
+        let openHPadding: CGFloat = 14
+        let openInner = HoverPreviewContainerGeometry.openInnerSize(
+            openSize: openSize,
+            openHorizontalPadding: openHPadding
+        )
+        let openOuter = HoverPreviewContainerGeometry.topAnchoredOuterRect(
+            innerSize: openInner,
+            horizontalPadding: openHPadding,
+            extraHorizontalPadding: 12,
+            bottomPadding: 12
+        )
+        XCTAssertEqual(openOuter.width, openSize.width + 24, accuracy: 1e-9)
+        XCTAssertEqual(openOuter.height, openSize.height + 12, accuracy: 1e-9)
+        XCTAssertEqual(openOuter.minY, closedOuter.minY, accuracy: 1e-9)
+        XCTAssertGreaterThan(openOuter.width, previewOuter.width)
+        XCTAssertGreaterThan(openOuter.height, previewOuter.height)
+    }
+
+    func testTopBleedOverlayOverlapsBodyToSealHairlineSeam() {
+        XCTAssertEqual(
+            HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 4),
+            4 + HoverPreviewContainerGeometry.topBleedOverlap,
+            accuracy: 1e-9
+        )
+        XCTAssertGreaterThan(
+            HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 4),
+            4
+        )
+        XCTAssertEqual(HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 0), 0)
+    }
+
+    func testPreviewHitRectStaysTopFlushWithClosedIslandAndCoversWings() {
+        // Cocoa coordinates: larger y is higher on screen.
+        let closedRect = CGRect(x: 100, y: 1000, width: 200, height: 32)
+        let previewSize = CGSize(width: 264, height: 40)
+        let hitRect = HoverPreviewContainerGeometry.previewHitRect(
+            closedRect: closedRect,
+            previewSize: previewSize
+        )
+        XCTAssertEqual(hitRect.maxY, closedRect.maxY, accuracy: 1e-9, "Top edge anchored to closed top")
+        XCTAssertLessThan(hitRect.minY, closedRect.minY, "Bottom extends below closed bottom")
+        XCTAssertLessThan(hitRect.minX, closedRect.minX)
+        XCTAssertGreaterThan(hitRect.maxX, closedRect.maxX)
+        XCTAssertEqual(hitRect.midX, closedRect.midX, accuracy: 1e-9)
+    }
 }
+

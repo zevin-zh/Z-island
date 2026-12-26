@@ -134,3 +134,83 @@ struct HoverPreviewPolicy {
         return nil
     }
 }
+
+/// Pure layout math for the closed -> preview -> open container frame and its hit rect.
+///
+/// The outer black shape is always pinned to the same top anchor (y = 0 in a local
+/// top-down coordinate space); preview and open growth extend downward only.
+enum HoverPreviewContainerGeometry {
+    /// Extra 1pt overlap of the anti-gap black strip into the notch body so a fractional
+    /// pixel seam can never open between the strip and the clipped black shape.
+    static let topBleedOverlap: CGFloat = 1
+
+    static func topBleedOverlayHeight(bleed: CGFloat) -> CGFloat {
+        bleed > 0 ? bleed + topBleedOverlap : 0
+    }
+
+    static func previewInnerSize(
+        previewSize: CGSize,
+        closedHorizontalPadding: CGFloat
+    ) -> CGSize {
+        CGSize(
+            width: max(0, previewSize.width - 2 * closedHorizontalPadding),
+            height: max(0, previewSize.height)
+        )
+    }
+
+    static func openInnerSize(
+        openSize: CGSize,
+        openHorizontalPadding: CGFloat
+    ) -> CGSize {
+        CGSize(
+            width: max(0, openSize.width - 2 * openHorizontalPadding),
+            height: max(0, openSize.height)
+        )
+    }
+
+    static func outerBlackSize(
+        innerSize: CGSize,
+        horizontalPadding: CGFloat,
+        extraHorizontalPadding: CGFloat = 0,
+        bottomPadding: CGFloat = 0
+    ) -> CGSize {
+        CGSize(
+            width: innerSize.width + 2 * (horizontalPadding + extraHorizontalPadding),
+            height: innerSize.height + bottomPadding
+        )
+    }
+
+    /// Outer black shape rect anchored at the top centre (midX = 0, top edge y = 0).
+    static func topAnchoredOuterRect(
+        innerSize: CGSize,
+        horizontalPadding: CGFloat,
+        extraHorizontalPadding: CGFloat = 0,
+        bottomPadding: CGFloat = 0
+    ) -> CGRect {
+        let size = outerBlackSize(
+            innerSize: innerSize,
+            horizontalPadding: horizontalPadding,
+            extraHorizontalPadding: extraHorizontalPadding,
+            bottomPadding: bottomPadding
+        )
+        return CGRect(x: -size.width / 2, y: 0, width: size.width, height: size.height)
+    }
+
+    /// Cocoa bottom-up hit rect for the stretched preview wings. Its top edge stays
+    /// flush with `closedRect.maxY` and only its bottom edge extends downward.
+    static func previewHitRect(
+        closedRect: CGRect,
+        previewSize: CGSize,
+        horizontalMargin: CGFloat = 4,
+        verticalMargin: CGFloat = 4
+    ) -> CGRect {
+        let width = previewSize.width + horizontalMargin
+        let height = previewSize.height + verticalMargin
+        return CGRect(
+            x: closedRect.midX - width / 2,
+            y: closedRect.maxY - height,
+            width: width,
+            height: height
+        )
+    }
+}
