@@ -37,7 +37,7 @@ struct NotchClipboardView: View {
     @State private var searchText: String = ""
     @FocusState private var isSearchFocused: Bool
     /// 标题行实测高度；列表靠它让开位置（空状态不用，它走 offset 对齐）。
-    @State private var headerHeight: CGFloat = 44
+    @State private var headerHeight: CGFloat = 40
     /// 分类筛选。写进 Defaults，岛收起再打开还停在原来的分类上。
     @Default(.clipboardCategory) private var category
 
@@ -73,7 +73,7 @@ struct NotchClipboardView: View {
                     }
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: 4) {
                             ForEach(sections.pinned) { item in
                                 row(for: item, isPinned: true)
                             }
@@ -81,8 +81,8 @@ struct NotchClipboardView: View {
                                 row(for: item, isPinned: false)
                             }
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
                     }
                     // 列表得让开标题行，否则行会滑到 chip 下面。
                     .padding(.top, headerHeight)
@@ -242,8 +242,8 @@ struct NotchClipboardView: View {
         // 不钉的话标题会在空/非空两种状态之间上下飘 5pt。
         .frame(height: 26)
         .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
     }
 
 
@@ -333,7 +333,7 @@ struct NotchClipboardView: View {
     }
     /// 该分类下没有内容（历史里其实是有的）。
     ///
-    /// 不给 minHeight：展开态高度固定 200pt，头部 + 分类条已占掉约 76pt，
+    /// 不给 minHeight：展开态高度固定 184pt，头部 + 分类条占 40pt，
     /// 再要求 140pt 会把内容顶出窗口底部（上一个版本的「全部」按钮就被裁掉一半）。
     /// 回到「全部」不需要额外按钮 —— 上面那排 chip 就在旁边。
     private var filteredEmptyState: some View {
@@ -423,7 +423,7 @@ struct ClipboardListRow: View {
     let onTogglePin: () -> Void
     let onDelete: () -> Void
 
-    /// 28pt 缩略图 × 2x 屏，再留一点给 `aspectRatio(contentMode: .fill)` 的裁切。
+    /// 112px 下采样上限足够覆盖 24pt 缩略图在 2x 屏及 `aspectRatio(contentMode: .fill)` 裁切下的需求。
     private static let thumbnailMaxPixelSize: CGFloat = 112
 
     // Decode the image once per item instead of on every render. `body` re-runs for hover
@@ -433,22 +433,22 @@ struct ClipboardListRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 thumbnail
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.preview)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
                         Text(item.type.displayName)
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.6))
                         Spacer(minLength: 4)
                         Text(timeAgoString(from: item.timestamp))
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.45))
                     }
                 }
@@ -488,7 +488,7 @@ struct ClipboardListRow: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color.white.opacity(isHovered ? 0.12 : 0.08))
@@ -504,7 +504,7 @@ struct ClipboardListRow: View {
                 return
             }
             // 原图解码会按 4K 原始分辨率展开位图，只为了画一个 28pt 的方格。
-            // 这里在后台直接解成 4x 缩略图（28pt × 2x 屏 × 2 的裁切余量），
+            // 这里在后台按固定像素上限直接解成缩略图（24pt 显示尺寸留有充足裁切余量），
             // 读盘和解码也一并移出主线程。
             let item = self.item
             let decodeTask = Task.detached(priority: .userInitiated) { () -> NSImage? in
@@ -534,7 +534,7 @@ struct ClipboardListRow: View {
             Image(nsImage: nsImage)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
-                .frame(width: 28, height: 28)
+                .frame(width: 24, height: 24)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
                 .overlay {
@@ -549,9 +549,9 @@ struct ClipboardListRow: View {
                 }
         } else {
             Image(systemName: justCopied ? "checkmark.circle.fill" : item.type.icon)
-                .font(.system(size: 16))
+                .font(.system(size: 14))
                 .foregroundColor(justCopied ? .green : .blue)
-                .frame(width: 28, height: 28)
+                .frame(width: 24, height: 24)
                 .background(Color.white.opacity(0.06))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
