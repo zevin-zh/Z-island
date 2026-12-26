@@ -47,13 +47,11 @@ extension ContentView {
         coordinator.firstLaunch || hasAnyActivePopovers() || vm.isAutoCloseSuppressed || shelfState.isDraggingOutItem || ClipboardManager.shared.isDraggingItem || SharingStateManager.shared.preventNotchClose
     }
     
-    // Helper to prevent rapid haptic feedback
+    /// Shared AppKit haptic tap for click/gesture feedback. Hover feedback also
+    /// goes through HapticFeedbackService so the two never double-buzz.
     func triggerHapticIfAllowed() {
-        let now = Date()
-        if now.timeIntervalSince(lastHapticTime) > 0.3 { // Minimum 300ms between haptics
-            haptics.toggle()
-            lastHapticTime = now
-        }
+        guard Defaults[.enableHaptics] else { return }
+        HapticFeedbackService.shared.perform()
     }
     
     // Estimate the height required for minimalistic overrides (notably web content) and clamp it to the notch bounds.

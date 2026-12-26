@@ -243,7 +243,11 @@ extension ContentView {
 
         // 先判文件拖拽：这里用 NSPasteboard(.drag) 全局检测，不依赖谁先收到
         // dragEntered。只要拖着文件靠近刘海，就把页面写死成暂存架。
-        if handleFileDragIfNeeded() { return }
+        let isFileDrag = handleFileDragIfNeeded()
+        // 触感悬停不依赖 openNotchOnHover，也必须在展开态继续追踪指针位置，
+        // 这样关岛时指针还停在原处不会被误判成一次新的进入。
+        evaluateHoverHaptic(isFileDragActive: isFileDrag || NotchBridge.shared.isFileDragActive)
+        if isFileDrag { return }
 
         guard Defaults[.openNotchOnHover],
               !coordinator.isHoverOpenSuppressed,

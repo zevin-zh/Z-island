@@ -73,15 +73,12 @@ struct ContentView: View {
     @State var hoverPollPending: Bool = false
     @State var lastPointerPollAt: CFTimeInterval = 0
     @State var isHovering: Bool = false
-    @State var lastHapticTime: Date = Date()
+    @State var hoverHapticPolicy = HoverHapticTriggerPolicy()
     @State var hoverClickMonitor: Any?
     @State var hoverClickLocalMonitor: Any?
     @State var hiddenEdgeHoverPollingTask: Task<Void, Never>?
 
     @State var gestureProgress: CGFloat = .zero
-
-    @State var haptics: Bool = false
-
 
     @Default(.showNotHumanFace) var showNotHumanFace
     @Default(.useModernCloseAnimation) var useModernCloseAnimation
@@ -177,7 +174,7 @@ struct ContentView: View {
                         handleHover(hovering)
                     }
                     .onTapGesture {
-                        if vm.notchState == .closed && Defaults[.enableHaptics] {
+                        if vm.notchState == .closed {
                             triggerHapticIfAllowed()
                         }
                         openNotch()
@@ -252,7 +249,6 @@ struct ContentView: View {
                     }
                 }
             }
-            .sensoryFeedback(.alignment, trigger: haptics)
     }
 
     private var rootBodyView: some View {

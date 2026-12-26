@@ -62,6 +62,8 @@ extension ContentView {
     
     /// Handle hover state changes with debouncing
     func handleHover(_ hovering: Bool) {
+        evaluateHoverHaptic(isFileDragActive: NotchBridge.shared.isFileDragActive)
+
         // 展开态里 SwiftUI 会在指针还停在面板上时误报 hover 离开（例如在
         // 剪贴板搜索框打字，每次改词都会重建清除按钮和结果网格）。只有指针
         // 真的离开展开面板所在窗口，才算一次真的悬停退出。
@@ -99,10 +101,6 @@ extension ContentView {
                 isHovering = true
             }
             syncClosedWindowHitTesting()
-            if vm.notchState == .closed && Defaults[.enableHaptics] {
-                triggerHapticIfAllowed()
-            }
-
             guard vm.notchState == .closed,
                 !isSneakPeekVisibleOnCurrentScreen,
                 Defaults[.openNotchOnHover] else { return }
@@ -132,6 +130,36 @@ extension ContentView {
                     self.finishHoverExit()
                 }
             }
+        }
+    }
+
+    /// Uses the stable closed hit area (without hover growth) so SwiftUI hover
+    /// flicker or hover-induced size changes cannot manufacture a new entry.
+    func isPointerInsideClosedIslandHoverRegion(_ location: NSPoint = NSEvent.mouseLocation) -> Bool {
+        guard let screen = NSScreen.screens.first(where: { $0.localizedName == currentScreenName }) else {
+            return false
+        }
+        let rect = ExternalDisplayLayout.closedHitArea(
+            profile: DisplayGeometryProfile(screen: screen),
+            closedNotchSize: vm.closedNotchSize,
+            closedHeight: vm.effectiveClosedNotchHeight,
+            isHovering: false,
+            clearanceOffset: menuBarClearanceOffset
+        )
+        return location.x >= rect.minX && location.x <= rect.maxX
+            && location.y >= rect.minY && location.y <= rect.maxY
+    }
+
+    func evaluateHoverHaptic(isFileDragActive: Bool) {
+        let shouldTrigger = hoverHapticPolicy.evaluate(
+            pointerInsideRegion: isPointerInsideClosedIslandHoverRegion(),
+            isIslandClosed: vm.notchState == .closed,
+            isFileDragActive: isFileDragActive,
+            isScreenLocked: lockScreenManager.isLocked,
+            isEnabled: Defaults[.enableHaptics]
+        )
+        if shouldTrigger {
+            HapticFeedbackService.shared.perform()
         }
     }
 
