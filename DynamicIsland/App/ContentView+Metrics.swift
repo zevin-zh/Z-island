@@ -224,7 +224,7 @@ extension ContentView {
                 : dynamicIslandPillCornerRadiusInsets.opened
         } else {
             // Use half the closed height for a true capsule shape
-            radius = max(vm.closedNotchSize.height / 2, dynamicIslandPillCornerRadiusInsets.closed.standard)
+            radius = max((vm.hoverPreviewSize?.height ?? vm.closedNotchSize.height) / 2, dynamicIslandPillCornerRadiusInsets.closed.standard)
         }
         return DynamicIslandPillShape(cornerRadius: radius)
     }

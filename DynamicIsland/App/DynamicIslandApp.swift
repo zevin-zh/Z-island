@@ -53,6 +53,7 @@ struct DynamicNotchApp: App {
             LayoutPicker()
             AutoCollectDownloadsToggle()
             HapticFeedbackToggle()
+            HoverPreviewExpansionToggle()
             ExternalDisplaySettingsMenu()
             Divider()
             LaunchAtLoginToggle()
@@ -183,6 +184,17 @@ struct HapticFeedbackToggle: View {
     var body: some View {
         Toggle(isOn: $isEnabled) {
             Label("Haptic Feedback", systemImage: "hand.tap")
+        }
+    }
+}
+
+/// 悬停微扩预览开关：开启时鼠标放上先小幅展开，0.5s 后再完全展开。
+struct HoverPreviewExpansionToggle: View {
+    @Default(.enableHoverPreviewExpansion) private var isEnabled
+
+    var body: some View {
+        Toggle(isOn: $isEnabled) {
+            Label("Hover Preview Expansion", systemImage: "arrow.up.left.and.right")
         }
     }
 }

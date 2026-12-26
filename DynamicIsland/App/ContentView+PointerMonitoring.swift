@@ -38,7 +38,7 @@ extension ContentView {
     /// `.onDisappear` and from `vm.onViewTeardown` on window close. Idempotent.
     func performViewTeardown() {
         menuBarLayout.stopTracking()
-        hoverTask?.cancel()
+        cancelHoverPreviewAndPendingOpen(animated: false)
         // 这两个之前没拆：窗口关掉以后轮询和指针监听会一直活着。
         hoverPollerTask?.cancel()
         hoverPollerTask = nil
@@ -60,7 +60,7 @@ extension ContentView {
                 } else if self.isHovering && self.interactionsEnabled {
                     let stillInside = self.vm.notchState == .open
                         ? self.isPointInsideNotchWindow()
-                        : self.isMouseOverClosedNotchHitArea()
+                        : self.isMouseOverActiveClosedHoverArea()
                     if !stillInside {
                         self.hoverTask?.cancel()
                         self.stopHoverClickMonitor()
@@ -247,7 +247,10 @@ extension ContentView {
         // 触感悬停不依赖 openNotchOnHover，也必须在展开态继续追踪指针位置，
         // 这样关岛时指针还停在原处不会被误判成一次新的进入。
         evaluateHoverHaptic(isFileDragActive: isFileDrag || NotchBridge.shared.isFileDragActive)
-        if isFileDrag { return }
+        if isFileDrag {
+            cancelHoverPreviewAndPendingOpen(animated: true)
+            return
+        }
 
         guard Defaults[.openNotchOnHover],
               !coordinator.isHoverOpenSuppressed,
@@ -255,7 +258,7 @@ extension ContentView {
               !isSneakPeekVisibleOnCurrentScreen,
               vm.notchState == .closed else { return }
 
-        let inside = isMouseOverClosedNotchHitArea()
+        let inside = isMouseOverActiveClosedHoverArea()
         if inside, !isHovering {
             handleHover(true)
         } else if !inside, isHovering {
@@ -289,6 +292,7 @@ extension ContentView {
         ) {
             return
         }
+        cancelHoverPreviewAndPendingOpen(animated: true)
         withAnimation(Motion.respected(.bouncy.speed(1.2))) {
             isHovering = false
         }

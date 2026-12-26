@@ -130,6 +130,9 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
 
     @Published var notchSize: CGSize = getClosedNotchSize()
     @Published var closedNotchSize: CGSize = getClosedNotchSize()
+    /// Non-nil while the closed island is showing the slight hover preview stretch.
+    /// Kept separate from `notchState` so closed hit-testing/content guards stay unchanged.
+    @Published var hoverPreviewSize: CGSize? = nil
     
     @MainActor
     deinit {
@@ -223,6 +226,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             DispatchQueue.main.async(execute: applyWindowResize)
         }
 
+        hoverPreviewSize = nil
         notchSize = targetSize
         notchState = .open
 
@@ -236,6 +240,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
 
     func close() {
         let targetSize = getClosedNotchSize(screen: screen)
+        hoverPreviewSize = nil
         notchSize = targetSize
         closedNotchSize = targetSize
         notchState = .closed
@@ -253,6 +258,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     func closeForLockScreen() {
         let targetSize = getClosedNotchSize(screen: screen)
         withAnimation(.none) {
+            hoverPreviewSize = nil
             notchSize = targetSize
             closedNotchSize = targetSize
             notchState = .closed

@@ -54,6 +54,8 @@ struct ContentView: View {
     @Default(.showStandardMediaControls) var showStandardMediaControls
     @Default(.externalDisplayStyle) var externalDisplayStyle
     @Default(.hideNonNotchUntilHover) var hideNonNotchUntilHover
+    @Default(.minimumHoverDuration) var minimumHoverDuration
+    @Default(.enableHoverPreviewExpansion) var enableHoverPreviewExpansion
     
     @Default(.showOnAllDisplays) var showOnAllDisplays
     
@@ -74,6 +76,7 @@ struct ContentView: View {
     @State var lastPointerPollAt: CFTimeInterval = 0
     @State var isHovering: Bool = false
     @State var hoverHapticPolicy = HoverHapticTriggerPolicy()
+    @State var hoverPreviewPolicy = HoverPreviewPolicy()
     @State var hoverClickMonitor: Any?
     @State var hoverClickLocalMonitor: Any?
     @State var hiddenEdgeHoverPollingTask: Task<Void, Never>?
@@ -111,8 +114,13 @@ struct ContentView: View {
             // 塌成直角矩形。高度来源必须和窗口一致（dynamicNotchSize，
             // 简约模式下是 minimalisticOpenNotchSize），用全局 openNotchSize
             // 会比窗口高出阴影边距，底部被窗口裁掉。
-            .frame(height: vm.notchState == .open ? dynamicNotchSize.height : nil,
-                   alignment: .top)
+            .frame(
+                width: vm.notchState == .closed
+                    ? vm.hoverPreviewSize.map { max(0, $0.width - notchHorizontalPadding * 2) }
+                    : nil,
+                height: vm.notchState == .open ? dynamicNotchSize.height : vm.hoverPreviewSize?.height,
+                alignment: vm.notchState == .open ? .top : .center
+            )
             .frame(alignment: .top)
             .padding(.horizontal, notchHorizontalPadding)
             .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
@@ -151,6 +159,7 @@ struct ContentView: View {
                 let notchStateAnimation = Animation.spring(response: 0.42, dampingFraction: 1.0, blendDuration: 0)
                 return view
                     .animation(Motion.respected(hoverAnimation), value: isHovering)
+                    .animation(Motion.respected(.spring(response: 0.28, dampingFraction: 0.86)), value: vm.hoverPreviewSize)
                     .animation(Motion.respected(notchStateAnimation), value: vm.notchState)
                     .animation(Motion.respected(.smooth), value: gestureProgress)
                     .transition(.blurReplace.animation(Motion.respected(.interactiveSpring(dampingFraction: 1.2))))
@@ -164,6 +173,7 @@ struct ContentView: View {
                 let notchAnimation = vm.notchState == .open ? openAnimation : closeAnimation
                 return view
                     .animation(Motion.respected(hoverAnimation), value: isHovering)
+                    .animation(Motion.respected(.spring(response: 0.28, dampingFraction: 0.86)), value: vm.hoverPreviewSize)
                     .animation(Motion.respected(notchAnimation), value: vm.notchState)
                     .animation(Motion.respected(.smooth), value: gestureProgress)
             }
@@ -210,6 +220,9 @@ struct ContentView: View {
                 }
             })
             .onChange(of: vm.notchState) { _, newState in
+                if newState == .open {
+                    cancelHoverPreviewAndPendingOpen(animated: false)
+                }
                 // Reset hover state when notch state changes
                 if newState == .closed && isHovering {
                     withAnimation {
@@ -297,6 +310,25 @@ struct ContentView: View {
             }
             .onChange(of: externalDisplayStyle) { _, _ in
                 syncClosedWindowHitTesting()
+            }
+            .onReceive(vm.$hoverPreviewSize) { newSize in
+                // External `vm.close()` / `vm.open()` clears the preview directly;
+                // make sure the pending hover-open task and policy token die with it.
+                if newSize == nil, hoverPreviewPolicy.isArmed {
+                    cancelHoverPreviewAndPendingOpen(animated: false)
+                }
+            }
+            .onChange(of: minimumHoverDuration) { _, _ in
+                cancelHoverPreviewAndPendingOpen(animated: true)
+            }
+            .onChange(of: enableHoverPreviewExpansion) { _, _ in
+                cancelHoverPreviewAndPendingOpen(animated: true)
+            }
+            .onChange(of: Defaults[.openNotchOnHover]) { _, _ in
+                cancelHoverPreviewAndPendingOpen(animated: true)
+            }
+            .onChange(of: lockScreenManager.isLocked) { _, locked in
+                if locked { cancelHoverPreviewAndPendingOpen(animated: false) }
             }
             .onDisappear {
                 performViewTeardown()

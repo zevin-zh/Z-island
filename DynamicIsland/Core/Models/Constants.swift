@@ -482,9 +482,11 @@ extension Defaults.Keys {
     static let hideDynamicIslandFromScreenCapture = Key<Bool>("hideDynamicIslandFromScreenCapture", default: false)
     
         // MARK: Behavior
+    // Legacy hover delay when preview is off; with hover preview on, open delay is max(0.5, minimumHoverDuration).
     static let minimumHoverDuration = Key<TimeInterval>("minimumHoverDuration", default: 0.3)
     static let enableHaptics = Key<Bool>("enableHaptics", default: true)
     static let openNotchOnHover = Key<Bool>("openNotchOnHover", default: true)
+    static let enableHoverPreviewExpansion = Key<Bool>("enableHoverPreviewExpansion", default: true)
 	static let extendHoverArea = Key<Bool>("extendHoverArea", default: false)
     static let externalDisplayStyle = Key<ExternalDisplayStyle>(
         "externalDisplayStyle",

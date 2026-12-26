@@ -35,9 +35,67 @@ import UIKit
 
 extension ContentView {
     func openNotch() {
+        // 点击/手动打开立即展开，不走 0.5s 预览等待，同时清掉预览残留。
+        cancelHoverPreviewAndPendingOpen(animated: false)
         // 展开后就要能点、能滚动，把关闭态的忽略鼠标状态退掉。
         vm.window?.ignoresMouseEvents = false
         vm.open()
+    }
+
+    func cancelHoverPreviewAndPendingOpen(animated: Bool = true) {
+        hoverTask?.cancel()
+        hoverPreviewPolicy.cancel()
+        guard vm.hoverPreviewSize != nil else { return }
+        if animated {
+            withAnimation(Motion.respected(.spring(response: 0.28, dampingFraction: 0.88))) {
+                vm.hoverPreviewSize = nil
+            }
+        } else {
+            withAnimation(nil) {
+                vm.hoverPreviewSize = nil
+            }
+        }
+    }
+
+    var canOpenFromHoverNow: Bool {
+        vm.notchState == .closed
+            && isHovering
+            && Defaults[.openNotchOnHover]
+            && !lockScreenManager.isLocked
+            && !isSneakPeekVisibleOnCurrentScreen
+            && !coordinator.isHoverOpenSuppressed
+            && !NotchBridge.shared.isFileDragActive
+    }
+
+    /// Tight closed hit area unioned with the preview pill while it is visible,
+    /// so a pointer resting on the stretched area does not cancel its own hover.
+    func isMouseOverActiveClosedHoverArea(_ location: NSPoint = NSEvent.mouseLocation) -> Bool {
+        if isMouseOverClosedNotchHitArea(location) { return true }
+        guard let previewSize = vm.hoverPreviewSize,
+              let screen = NSScreen.screens.first(where: { $0.localizedName == currentScreenName }) else {
+            return false
+        }
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: externalDisplayStyle
+        )
+        let closedRect = ExternalDisplayLayout.closedHitArea(
+            profile: profile,
+            closedNotchSize: vm.closedNotchSize,
+            closedHeight: vm.effectiveClosedNotchHeight,
+            mode: mode,
+            clearanceOffset: menuBarClearanceOffset
+        )
+        let width = previewSize.width + 4
+        let height = previewSize.height + 4
+        let rect = CGRect(
+            x: closedRect.midX - width / 2,
+            y: closedRect.maxY - height,
+            width: width,
+            height: height
+        )
+        return frameContainsPointIncludingTopEdge(rect, location)
     }
 
     func hiddenHoverActivationContainsMouse(_ location: NSPoint = NSEvent.mouseLocation) -> Bool {
@@ -81,7 +139,7 @@ extension ContentView {
             return
         }
 
-        if !hovering, isMouseOverClosedNotchHitArea() {
+        if !hovering, isMouseOverActiveClosedHoverArea() {
             // 指针其实还停在刘海上，只是内容形状在动画 —— 保留待触发的悬停任务。
             scheduleHoverExitRecheck()
             return
@@ -103,22 +161,47 @@ extension ContentView {
             syncClosedWindowHitTesting()
             guard vm.notchState == .closed,
                 !isSneakPeekVisibleOnCurrentScreen,
+                !coordinator.isHoverOpenSuppressed,
+                !lockScreenManager.isLocked,
+                !NotchBridge.shared.isFileDragActive,
                 Defaults[.openNotchOnHover] else { return }
 
+            let schedule = hoverPreviewPolicy.beginHover(
+                at: ProcessInfo.processInfo.systemUptime,
+                closedSize: vm.closedNotchSize,
+                maximumWidth: max(0, dynamicNotchSize.width - 32),
+                previewEnabled: Defaults[.enableHoverPreviewExpansion],
+                minimumHoverDuration: Defaults[.minimumHoverDuration],
+                reducedMotion: Motion.isReduced
+            )
+            if let previewSize = schedule.previewSize {
+                withAnimation(Motion.respected(.spring(response: 0.28, dampingFraction: 0.86))) {
+                    vm.hoverPreviewSize = previewSize
+                }
+            }
+
+            // 悬停触感已在进入瞬间响过一次，0.5s 后完全展开不再重复震。
+            let token = schedule.token
+            let delay = schedule.delay
             hoverTask = Task {
-                try? await Task.sleep(for: .seconds(Defaults[.minimumHoverDuration]))
+                try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { return }
 
                 await MainActor.run {
-                    guard self.vm.notchState == .closed,
-                          self.isHovering,
-                          !self.isSneakPeekVisibleOnCurrentScreen,
-                          !self.coordinator.isHoverOpenSuppressed else { return }
+                    let pointerInside = self.isMouseOverActiveClosedHoverArea()
+                        || (self.shouldHideUntilHover && self.hiddenHoverActivationContainsMouse())
+                    guard self.hoverPreviewPolicy.shouldOpen(
+                        at: ProcessInfo.processInfo.systemUptime,
+                        token: token,
+                        pointerInsideHoverArea: pointerInside,
+                        canOpen: self.canOpenFromHoverNow
+                    ) else { return }
 
                     self.openNotch()
                 }
             }
         } else {
+            cancelHoverPreviewAndPendingOpen(animated: true)
             hoverTask = Task {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard !Task.isCancelled else { return }

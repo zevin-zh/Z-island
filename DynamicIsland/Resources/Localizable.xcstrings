@@ -86658,6 +86658,28 @@
           }
         }
       }
+    },
+    "Hover Preview Expansion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hover Preview Expansion"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬停预览扩展"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "懸停預覽擴展"
+          }
+        }
+      }
     }},
   "version" : "1.2"
 }
