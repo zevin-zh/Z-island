@@ -159,6 +159,16 @@ enum ClipboardSearchState {
 /// History size-limit policy. Pinned items never count against the limit and
 /// are never evicted; unpinned items keep the newest `limit` entries.
 enum ClipboardHistoryPolicy {
+    /// Preset limits offered in the menu-bar picker. Pinned items are exempt.
+    static let limitPresets = [20, 50, 100, 200, 500]
+
+    /// Floor applied by the manager so a tiny or invalid saved value cannot
+    /// evict every unpinned item (including one just unpinned). The pure
+    /// `trimming` below still honours an explicit 0 for callers that ask for it.
+    static func effectiveLimit(_ limit: Int) -> Int {
+        max(1, limit)
+    }
+
     static func trimming(
         _ items: [ClipboardItem],
         limit: Int
@@ -180,5 +190,19 @@ enum ClipboardHistoryPolicy {
         }
 
         return (kept, evicted)
+    }
+
+    /// Image files belonging to evicted items that no surviving history or
+    /// pinned item still references. Pure counterpart of the file deletion in
+    /// `ClipboardManager` so cleanup safety can be unit tested directly.
+    static func orphanedImageFileNames(
+        evicted: [ClipboardItem],
+        kept: [ClipboardItem],
+        pinned: [ClipboardItem]
+    ) -> Set<String> {
+        let candidates = Set(evicted.compactMap(\.imageFileName))
+        let referenced = Set(kept.compactMap(\.imageFileName))
+            .union(pinned.compactMap(\.imageFileName))
+        return candidates.subtracting(referenced)
     }
 }

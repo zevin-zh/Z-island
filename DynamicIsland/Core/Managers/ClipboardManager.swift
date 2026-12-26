@@ -302,10 +302,12 @@ class ClipboardManager: ObservableObject {
     private var timer: Timer?
     private var lastChangeCount: Int = 0
     private var persistenceCancellable: AnyCancellable?
+    private var historyLimitCancellable: AnyCancellable?
     
-    // Use configurable history size from settings
+    // Use configurable history size from settings; never let a zero/tiny value
+    // wipe the newest unpinned item.
     private var maxHistoryItems: Int {
-        return Defaults[.clipboardHistorySize]
+        return ClipboardHistoryPolicy.effectiveLimit(Defaults[.clipboardHistorySize])
     }
     
     // Computed properties for filtered lists
@@ -342,6 +344,7 @@ class ClipboardManager: ObservableObject {
         loadHistoryFromDefaults()
         scheduleStaleFileCleanup()
         observeHistoryPersistence()
+        observeHistoryLimit()
     }
 
     /// 清掉不再被引用的图片文件。
@@ -941,12 +944,46 @@ class ClipboardManager: ObservableObject {
             !pinnedIDs.contains(item.id) && !normalizedPinned.contains { isSameContent($0, item) }
         }
         pinnedItems = normalizedPinned
-        clipboardHistory = normalizedHistory
+
+        // Honour the configured limit on launch/load too: otherwise an
+        // oversized history saved before the limit was lowered stays oversized
+        // until the next copy. Evicted image files are cleaned up below.
+        let trimmed = ClipboardHistoryPolicy.trimming(normalizedHistory, limit: maxHistoryItems)
+        clipboardHistory = trimmed.kept
 
         let keptFiles = Set(normalizedPinned.compactMap { $0.imageFileName })
-            .union(normalizedHistory.compactMap { $0.imageFileName })
+            .union(trimmed.kept.compactMap { $0.imageFileName })
         let loadedFiles = Set((loadedHistory + loadedPinned).compactMap { $0.imageFileName })
         deleteOrphanedImageFiles(loadedFiles.subtracting(keptFiles))
+
+        if !trimmed.evicted.isEmpty {
+            saveHistoryToDefaults()
+        }
+    }
+
+    /// Reacts to the menu-bar limit picker immediately instead of waiting for
+    /// the next copy event.
+    private func observeHistoryLimit() {
+        historyLimitCancellable = Defaults.publisher(.clipboardHistorySize, options: [])
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.trimHistoryToCurrentLimit()
+            }
+    }
+
+    /// Trims unpinned history to the configured limit, deletes image files of
+    /// evicted unpinned items (never pinned ones) and persists the result.
+    func trimHistoryToCurrentLimit() {
+        let trimmed = ClipboardHistoryPolicy.trimming(clipboardHistory, limit: maxHistoryItems)
+        guard !trimmed.evicted.isEmpty else { return }
+        let orphans = ClipboardHistoryPolicy.orphanedImageFileNames(
+            evicted: trimmed.evicted,
+            kept: trimmed.kept,
+            pinned: pinnedItems
+        )
+        clipboardHistory = trimmed.kept
+        deleteOrphanedImageFiles(orphans)
+        saveHistoryToDefaults()
     }
 
     private func deduplicatedByContentAndID(_ items: [ClipboardItem]) -> [ClipboardItem] {

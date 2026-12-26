@@ -55,6 +55,7 @@ struct DynamicNotchApp: App {
             HapticFeedbackToggle()
             HoverPreviewExpansionToggle()
             ExternalDisplaySettingsMenu()
+            ClipboardHistoryLimitMenu()
             Divider()
             LaunchAtLoginToggle()
             Divider()
@@ -236,6 +237,28 @@ struct ExternalDisplaySettingsMenu: View {
         } label: {
             Label("External Displays", systemImage: "display")
         }
+    }
+}
+
+/// 剪贴板历史上限：默认从 3 提到 50 后，菜单栏保留随时调整的入口。
+/// 置顶项不计入上限；调低时 `ClipboardManager` 监听 Defaults 立即裁剪。
+struct ClipboardHistoryLimitMenu: View {
+    @Default(.clipboardHistorySize) private var historyLimit
+
+    var body: some View {
+        Menu {
+            Picker(selection: $historyLimit) {
+                ForEach(ClipboardHistoryPolicy.limitPresets, id: \.self) { limit in
+                    Text("\(limit) items").tag(limit)
+                }
+            } label: {
+                Text("Clipboard History Limit")
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Clipboard History Limit", systemImage: "clipboard")
+        }
+        .help("Maximum number of unpinned clipboard items to keep. Pinned items are always kept.")
     }
 }
 
