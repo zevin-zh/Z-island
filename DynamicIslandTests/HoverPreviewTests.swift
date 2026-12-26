@@ -266,17 +266,37 @@ final class HoverPreviewTests: XCTestCase {
         XCTAssertGreaterThan(openOuter.height, previewOuter.height)
     }
 
-    func testTopBleedOverlayOverlapsBodyToSealHairlineSeam() {
-        XCTAssertEqual(
-            HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 4),
-            4 + HoverPreviewContainerGeometry.topBleedOverlap,
-            accuracy: 1e-9
-        )
-        XCTAssertGreaterThan(
-            HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 4),
-            4
-        )
+    func testTopBleedOverlayStaysStrictlyAboveNotchWithoutOverlap() {
+        for bleed in [CGFloat(0), 2.5, 4] {
+            let stripHeight = HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: bleed)
+            // Strip sits at top of window: y in [0, stripHeight]. Notch black body
+            // starts at y = bleed (after `.padding(.top, bleed)`).
+            let stripMaxY = stripHeight
+            let bodyMinY = bleed
+            XCTAssertEqual(stripMaxY, bodyMinY, accuracy: 1e-9, "Strip must touch body with zero seam")
+            XCTAssertLessThanOrEqual(stripMaxY, bodyMinY + 1e-9, "Square strip must never paint over concave top corners")
+        }
+        XCTAssertEqual(HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 4), 4, accuracy: 1e-9)
         XCTAssertEqual(HoverPreviewContainerGeometry.topBleedOverlayHeight(bleed: 0), 0)
+    }
+
+    func testClosedOuterMatchesBaselineNaturalBodyPlusClosedPadding() {
+        // Baseline b16ff6d0 closed body: NotchLayout() natural size (closedW - 20 by closedH)
+        // + 14pt horizontal padding (closed.bottom radius), 0 bottom padding.
+        let closedNotchSize = CGSize(width: 200, height: 32)
+        let closedInner = CGSize(width: closedNotchSize.width - 20, height: closedNotchSize.height)
+        let closedOuter = HoverPreviewContainerGeometry.outerBlackSize(
+            innerSize: closedInner,
+            horizontalPadding: 14
+        )
+        XCTAssertEqual(closedOuter.width, 208, accuracy: 1e-9)
+        XCTAssertEqual(closedOuter.height, 32, accuracy: 1e-9)
+        let rect = HoverPreviewContainerGeometry.topAnchoredOuterRect(
+            innerSize: closedInner,
+            horizontalPadding: 14
+        )
+        XCTAssertEqual(rect.minY, 0, accuracy: 1e-9, "Black body starts right below the 4pt bleed strip (window y = bleed)")
+        XCTAssertEqual(rect.height, closedOuter.height, accuracy: 1e-9)
     }
 
     func testPreviewHitRectStaysTopFlushWithClosedIslandAndCoversWings() {

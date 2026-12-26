@@ -203,12 +203,17 @@ struct ContentView: View {
     }
 
     func recordClosedNaturalInnerSize(_ size: CGSize) {
-        guard closedNaturalInnerSize == nil,
-              vm.notchState == .closed,
+        // 只在收起且无预览时记录自然尺寸：`.background` 在显式 `.frame` 内侧，
+        // GeometryReader 拿到的是 `NotchLayout()` 自身上报的自然尺寸（第二轮也不会
+        // 读回外层显式 frame 尺寸）。允许随收起内容变化更新，避免首帧恰逢内联 HUD
+        // 或悬停时把非基准尺寸永久锁死。
+        guard vm.notchState == .closed,
               vm.hoverPreviewSize == nil,
               !coordinator.firstLaunch,
               size.width > 0, size.height > 0 else { return }
-        closedNaturalInnerSize = size
+        if closedNaturalInnerSize != size {
+            closedNaturalInnerSize = size
+        }
     }
 
     private var configuredMainLayout: some View {

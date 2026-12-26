@@ -140,12 +140,11 @@ struct HoverPreviewPolicy {
 /// The outer black shape is always pinned to the same top anchor (y = 0 in a local
 /// top-down coordinate space); preview and open growth extend downward only.
 enum HoverPreviewContainerGeometry {
-    /// Extra 1pt overlap of the anti-gap black strip into the notch body so a fractional
-    /// pixel seam can never open between the strip and the clipped black shape.
-    static let topBleedOverlap: CGFloat = 1
-
+    /// Anti-gap strip lives strictly inside the top bleed region `[0, bleed]`, above
+    /// `NotchShape`. It must never extend into `bleed..<height` — a square strip overlapping
+    /// the concave top corners paints black tabs over the corner cutouts.
     static func topBleedOverlayHeight(bleed: CGFloat) -> CGFloat {
-        bleed > 0 ? bleed + topBleedOverlap : 0
+        max(0, bleed)
     }
 
     static func previewInnerSize(
