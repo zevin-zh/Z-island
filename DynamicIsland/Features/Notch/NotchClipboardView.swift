@@ -20,11 +20,9 @@ import SwiftUI
 import AppKit
 import Defaults
 
-/// Clipboard as a card grid, each card draggable out to other apps, tap to copy,
-/// hover to delete. Used both as the dedicated `.notchTab` view and, at a smaller
-/// `minCardWidth`, as the clipboard panel in `.separateTab` split mode. The adaptive
-/// grid fills whatever width it is given (more columns in the full notch tab, fewer
-/// in the narrow split panel).
+/// Clipboard as a vertical list of full-width rows, each draggable out to other apps,
+/// tap to copy, with always-visible pin/delete actions on the trailing edge.
+/// Used both as the dedicated `.notchTab` view and in `.separateTab` split mode.
 struct NotchClipboardView: View {
     @EnvironmentObject var vm: DynamicIslandViewModel
     @ObservedObject var clipboardManager = ClipboardManager.shared
@@ -44,12 +42,6 @@ struct NotchClipboardView: View {
     @Default(.clipboardCategory) private var category
 
 
-    /// Minimum card width; drives how many columns the adaptive grid shows.
-    var minCardWidth: CGFloat = 200
-    /// Force an exact column count (used by the narrow `.separateTab` panel, where an
-    /// adaptive minimum would collapse to a single column). nil = adaptive by width.
-    var fixedColumns: Int? = nil
-
     private var hasAnyItems: Bool {
         !clipboardManager.clipboardHistory.isEmpty || !clipboardManager.pinnedItems.isEmpty
     }
@@ -62,12 +54,6 @@ struct NotchClipboardView: View {
             query: searchText,
             category: category
         )
-    }
-    private var columns: [GridItem] {
-        if let n = fixedColumns {
-            return Array(repeating: GridItem(.flexible(), spacing: 8), count: max(1, n))
-        }
-        return [GridItem(.adaptive(minimum: minCardWidth, maximum: .infinity), spacing: 8)]
     }
 
     /// 空状态靠上下等分居中（不额外加 padding）：实测加 36pt 反而会把中心
@@ -87,18 +73,18 @@ struct NotchClipboardView: View {
                     }
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, spacing: 8) {
+                        LazyVStack(spacing: 8) {
                             ForEach(sections.pinned) { item in
-                                card(for: item, isPinned: true)
+                                row(for: item, isPinned: true)
                             }
                             ForEach(sections.regular) { item in
-                                card(for: item, isPinned: false)
+                                row(for: item, isPinned: false)
                             }
                         }
                         .padding(.horizontal, 20)
                         .padding(.bottom, 20)
                     }
-                    // 列表得让开标题行，否则卡片会滑到 chip 下面。
+                    // 列表得让开标题行，否则行会滑到 chip 下面。
                     .padding(.top, headerHeight)
                 }
             }
@@ -376,33 +362,36 @@ struct NotchClipboardView: View {
     }
 
     @ViewBuilder
-    private func card(for item: ClipboardItem, isPinned: Bool) -> some View {
-        ClipboardGridCard(
+    private func row(for item: ClipboardItem, isPinned: Bool) -> some View {
+        ClipboardListRow(
             item: item,
             isHovered: hoveredItemId == item.id,
             justCopied: justCopiedId == item.id,
             isPinned: isPinned,
+            onCopy: { copy(item) },
             onTogglePin: { clipboardManager.togglePin(for: item) },
             onDelete: { clipboardManager.deleteItem(item) }
         )
         .contentShape(Rectangle())
         .clipboardDraggable(item)
         .onHover { hovering in
-            // Only clear on exit if the id still refers to this card:
-            // entering the next card can fire `true` before this card's
+            // Only clear on exit if the id still refers to this row:
+            // entering the next row can fire `true` before this row's
             // `false`, and an unconditional nil would wipe that entry.
             if hovering { hoveredItemId = item.id }
             else if hoveredItemId == item.id { hoveredItemId = nil }
         }
         .onTapGesture { copy(item) }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.type.displayName): \(item.preview)")
-        .accessibilityAddTraits(isPinned ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { copy(item) }
-        .accessibilityAction(named: Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))) {
-            clipboardManager.togglePin(for: item)
+        .contextMenu {
+            Button { copy(item) } label: { Text("Copy") }
+            Button { clipboardManager.togglePin(for: item) } label: {
+                Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))
+            }
+            Divider()
+            Button(role: .destructive) { clipboardManager.deleteItem(item) } label: {
+                Text("Delete")
+            }
         }
-        .accessibilityAction(named: Text("Delete")) { clipboardManager.deleteItem(item) }
     }
 
 
@@ -423,17 +412,18 @@ struct NotchClipboardView: View {
     }
 }
 
-/// One clipboard entry as a compact card: thumbnail/type icon, preview, meta,
-/// and hover-revealed pin/delete actions in the top-trailing corner.
-struct ClipboardGridCard: View {
+/// One clipboard entry as a full-width list row: thumbnail/type icon, preview, meta,
+/// and always-visible pin/delete buttons in a dedicated trailing action column.
+struct ClipboardListRow: View {
     let item: ClipboardItem
     let isHovered: Bool
     let justCopied: Bool
     let isPinned: Bool
+    let onCopy: () -> Void
     let onTogglePin: () -> Void
     let onDelete: () -> Void
 
-    /// 28pt 卡片 × 2x 屏，再留一点给 `aspectRatio(contentMode: .fill)` 的裁切。
+    /// 28pt 缩略图 × 2x 屏，再留一点给 `aspectRatio(contentMode: .fill)` 的裁切。
     private static let thumbnailMaxPixelSize: CGFloat = 112
 
     // Decode the image once per item instead of on every render. `body` re-runs for hover
@@ -443,69 +433,71 @@ struct ClipboardGridCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            thumbnail
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.preview)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Text(item.type.displayName)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Spacer(minLength: 0)
-                    Text(timeAgoString(from: item.timestamp))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.6))
+            HStack(spacing: 10) {
+                thumbnail
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.preview)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 6) {
+                        Text(item.type.displayName)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.6))
+                        Spacer(minLength: 4)
+                        Text(timeAgoString(from: item.timestamp))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            // Keep the text/thumbnail group as one VoiceOver stop (double-tap = copy),
+            // leaving the sibling Pin and Delete buttons individually reachable.
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text("\(item.type.displayName): \(item.preview)"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onCopy() }
+
+            HStack(spacing: 4) {
+                Button(action: onTogglePin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isPinned ? Color.yellow : Color.white.opacity(0.75))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(pinActionTitle)
+                .accessibilityLabel(Text(pinActionTitle))
+                .accessibilityAddTraits(isPinned ? [.isButton, .isSelected] : .isButton)
+
+                Button(action: onDelete) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.white.opacity(0.85), Color.white.opacity(0.14))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Delete")
+                .accessibilityLabel(Text("Delete"))
+            }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12)
                 .fill(Color.white.opacity(isHovered ? 0.12 : 0.08))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.blue.opacity(0.2), lineWidth: 1)
+                        .stroke(isPinned ? Color.yellow.opacity(0.35) : Color.blue.opacity(0.2), lineWidth: 1)
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(alignment: .topTrailing) {
-            if isHovered || isPinned {
-                HStack(spacing: 2) {
-                    Button(action: onTogglePin) {
-                        Image(systemName: isPinned ? "pin.fill" : "pin")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isPinned ? Color.yellow : Color.white)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .help(pinActionTitle)
-                    .accessibilityLabel(Text(pinActionTitle))
-                    .accessibilityAddTraits(isPinned ? [.isButton, .isSelected] : .isButton)
-                    if isHovered {
-                        Button(action: onDelete) {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.white, .black.opacity(0.5))
-                                .frame(width: 22, height: 22)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .help("Delete this item")
-                        .accessibilityLabel(Text("Delete this item"))
-                        .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .padding(4)
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(Motion.respected(.easeInOut(duration: 0.12)), value: isHovered)
         .task(id: item.id) {
             guard item.type == .image else {
                 cachedImage = nil
@@ -520,7 +512,7 @@ struct ClipboardGridCard: View {
                 guard !Task.isCancelled else { return nil }
                 return NSImage.downsampled(data: data, maxPixelSize: Self.thumbnailMaxPixelSize)
             }
-            // `.task(id:)` 被取消（卡片滑出 / 面板关了）时，detached 任务不会自动
+            // `.task(id:)` 被取消（行滑出屏幕 / 面板关了）时，detached 任务不会自动
             // 跟着停；把取消信号转过去，进退都比读完再丢强。
             let image = await withTaskCancellationHandler {
                 await decodeTask.value
