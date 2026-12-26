@@ -133,17 +133,21 @@ extension ContentView {
         }
     }
 
-    /// Uses the stable closed hit area (without hover growth) so SwiftUI hover
-    /// flicker or hover-induced size changes cannot manufacture a new entry.
+    /// Uses the tight closed hit area so haptics only fire on the visible island.
     func isPointerInsideClosedIslandHoverRegion(_ location: NSPoint = NSEvent.mouseLocation) -> Bool {
         guard let screen = NSScreen.screens.first(where: { $0.localizedName == currentScreenName }) else {
             return false
         }
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: externalDisplayStyle
+        )
         let rect = ExternalDisplayLayout.closedHitArea(
-            profile: DisplayGeometryProfile(screen: screen),
+            profile: profile,
             closedNotchSize: vm.closedNotchSize,
             closedHeight: vm.effectiveClosedNotchHeight,
-            isHovering: false,
+            mode: mode,
             clearanceOffset: menuBarClearanceOffset
         )
         return location.x >= rect.minX && location.x <= rect.maxX
@@ -243,12 +247,17 @@ extension ContentView {
             return false
         }
 
-        // Same shift the content is drawn with, so the hit area stays under it.
+        let profile = DisplayGeometryProfile(screen: screen)
+        let mode = ExternalDisplayLayout.renderingMode(
+            hasPhysicalNotch: profile.hasPhysicalNotch,
+            externalStyle: externalDisplayStyle
+        )
+        // Same shift and vertical placement as the content, so the hit area stays on it.
         let rect = ExternalDisplayLayout.closedHitArea(
-            profile: DisplayGeometryProfile(screen: screen),
+            profile: profile,
             closedNotchSize: vm.closedNotchSize,
             closedHeight: vm.effectiveClosedNotchHeight,
-            isHovering: isHovering,
+            mode: mode,
             clearanceOffset: menuBarClearanceOffset
         )
 

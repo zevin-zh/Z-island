@@ -151,38 +151,97 @@ final class ExternalDisplayLayoutTests: XCTestCase {
         XCTAssertEqual(frame, CGRect(x: 2560, y: 0, width: 2560, height: 1444))
     }
 
-    func testClosedHitAreaGrowsOnHoverAndFollowsClearanceOffset() {
-        let resting = ExternalDisplayLayout.closedHitArea(
+    func testClosedHitAreaIsTightAndFollowsClearanceOffset() {
+        let rect = ExternalDisplayLayout.closedHitArea(
             profile: externalDisplay,
             closedNotchSize: CGSize(width: 150, height: 25),
             closedHeight: 25,
-            isHovering: false,
             clearanceOffset: 10
         )
-        XCTAssertEqual(resting, CGRect(x: 3763, y: 1409, width: 174, height: 31))
-
-        let hovering = ExternalDisplayLayout.closedHitArea(
-            profile: externalDisplay,
-            closedNotchSize: CGSize(width: 150, height: 25),
-            closedHeight: 25,
-            isHovering: true,
-            clearanceOffset: 10
-        )
-        XCTAssertEqual(hovering, CGRect(x: 3759, y: 1401, width: 182, height: 39))
+        // Visible island: x 3775...3925, y 1415...1440. Hit area adds 1pt per side.
+        XCTAssertEqual(rect, CGRect(x: 3774, y: 1414, width: 152, height: 27))
+        XCTAssertTrue(rect.contains(CGRect(x: 3775, y: 1415, width: 150, height: 24)))
     }
 
-    func testClosedHitAreaKeepsMinimumWidthForTinyClosedSize() {
+    func testClosedHitAreaStaysTightForTinyClosedSize() {
         let rect = ExternalDisplayLayout.closedHitArea(
             profile: externalDisplay,
             closedNotchSize: CGSize(width: 20, height: 16),
             closedHeight: 16,
-            isHovering: false,
             clearanceOffset: 0
         )
-        // Minimum 96pt content + 24pt horizontal hover padding.
-        XCTAssertEqual(rect.width, 120)
-        XCTAssertEqual(rect.height, 22)
+        XCTAssertEqual(rect.width, 22)
+        XCTAssertEqual(rect.height, 18)
         XCTAssertEqual(rect.midX, externalDisplay.frame.midX)
+    }
+
+    func testClosedHitAreaExcludesPointerSixToTenPointsOutside() {
+        let size = CGSize(width: 150, height: 25)
+        for profile in [externalDisplay, builtInNotch] {
+            let mode: DisplayIslandRenderingMode = .standardNotch
+            let topOffset = ExternalDisplayLayout.topOffset(for: mode)
+            let rect = ExternalDisplayLayout.closedHitArea(
+                profile: profile,
+                closedNotchSize: size,
+                closedHeight: size.height,
+                mode: mode,
+                clearanceOffset: 0
+            )
+            let visibleMinX = profile.frame.midX - size.width / 2
+            let visibleMaxX = profile.frame.midX + size.width / 2
+            let visibleMinY = profile.frame.maxY - topOffset - size.height
+            let midY = visibleMinY + size.height / 2
+
+            for distance in [CGFloat(6), CGFloat(8), CGFloat(10)] {
+                XCTAssertFalse(rect.contains(CGPoint(x: visibleMinX - distance, y: midY)))
+                XCTAssertFalse(rect.contains(CGPoint(x: visibleMaxX + distance, y: midY)))
+                XCTAssertFalse(rect.contains(CGPoint(x: profile.frame.midX, y: visibleMinY - distance)))
+            }
+        }
+    }
+
+    func testClosedHitAreaContainsVisibleCenterAndNearEdges() {
+        let size = CGSize(width: 150, height: 25)
+        let rect = ExternalDisplayLayout.closedHitArea(
+            profile: builtInNotch,
+            closedNotchSize: size,
+            closedHeight: size.height,
+            mode: .standardNotch,
+            clearanceOffset: 0
+        )
+        let midX = builtInNotch.frame.midX
+        let top = builtInNotch.frame.maxY
+        let bottom = top - size.height
+
+        XCTAssertTrue(rect.contains(CGPoint(x: midX, y: bottom + size.height / 2)))
+        XCTAssertTrue(rect.contains(CGPoint(x: midX - size.width / 2 + 0.5, y: bottom + size.height / 2)))
+        XCTAssertTrue(rect.contains(CGPoint(x: midX + size.width / 2 - 0.5, y: bottom + size.height / 2)))
+        XCTAssertTrue(rect.contains(CGPoint(x: midX, y: bottom + 0.5)))
+        XCTAssertTrue(rect.contains(CGPoint(x: midX, y: top - 0.5)))
+    }
+
+    func testClosedHitAreaAlignsDynamicIslandTopOffset() {
+        let size = CGSize(width: 150, height: 25)
+        let rect = ExternalDisplayLayout.closedHitArea(
+            profile: externalDisplay,
+            closedNotchSize: size,
+            closedHeight: size.height,
+            mode: .dynamicIsland,
+            clearanceOffset: 10
+        )
+        // Visible pill spans y 1409...1434 (6pt below screen top 1440); hit rect adds 1pt.
+        XCTAssertEqual(rect, CGRect(x: 3774, y: 1408, width: 152, height: 27))
+
+        let midX = rect.midX
+        XCTAssertTrue(rect.contains(CGPoint(x: midX, y: 1421.5)))
+        XCTAssertTrue(rect.contains(CGPoint(x: midX - 74.5, y: 1409.5)))
+        XCTAssertTrue(rect.contains(CGPoint(x: midX + 74.5, y: 1433.5)))
+        // Points inside the 6pt top gap (outside the pill) or below the pill do not trigger.
+        XCTAssertFalse(rect.contains(CGPoint(x: midX, y: 1437)))
+        XCTAssertFalse(rect.contains(CGPoint(x: midX, y: 1440)))
+        for distance in [CGFloat(6), CGFloat(8), CGFloat(10)] {
+            XCTAssertFalse(rect.contains(CGPoint(x: midX, y: 1409 - distance)))
+        }
     }
 
     func testDragOpenRegionUsesCurrentScreenAndPillOffset() {

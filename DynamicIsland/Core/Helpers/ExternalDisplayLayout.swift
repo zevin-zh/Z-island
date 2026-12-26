@@ -79,10 +79,8 @@ enum ExternalDisplayLayout {
     static let standardTopScreenBleed: CGFloat = 4
     static let dynamicIslandTopOffset: CGFloat = 6
     static let dynamicIslandShadowInset: CGFloat = 14
-    static let closedHitAreaVerticalPadding: CGFloat = 6
-    static let closedHitAreaHorizontalPadding: CGFloat = 24
-    static let closedHitAreaMinimumWidth: CGFloat = 96
-    static let hoverGrowth: CGFloat = 8
+    static let closedHitAreaVerticalPadding: CGFloat = 2
+    static let closedHitAreaHorizontalPadding: CGFloat = 2
     static let dragOpenMinimumSize = CGSize(width: 120, height: 24)
     static let dragOpenInset: CGFloat = 4
     static let hiddenActivationHorizontalPadding: CGFloat = 16
@@ -179,20 +177,20 @@ enum ExternalDisplayLayout {
     }
 
     /// Closed-state hover/click hit region. `menuBarClearanceOffset` matches the
-    /// horizontal shift used by the rendered content.
+    /// horizontal shift used by the rendered content. Stays tight to the visible
+    /// island (1pt margin per side, accounting for dynamic island top offset)
+    /// and never grows on hover.
     static func closedHitArea(
         profile: DisplayGeometryProfile,
         closedNotchSize: CGSize,
         closedHeight: CGFloat,
-        isHovering: Bool,
+        mode: DisplayIslandRenderingMode = .standardNotch,
         clearanceOffset: CGFloat
     ) -> CGRect {
-        let hoverHeight = closedHeight + (isHovering ? hoverGrowth : 0)
-        let rawWidth = max(closedNotchSize.width + (isHovering ? hoverGrowth : 0), closedHitAreaMinimumWidth)
-        let height = hoverHeight + closedHitAreaVerticalPadding
-        let width = rawWidth + closedHitAreaHorizontalPadding
+        let height = closedHeight + closedHitAreaVerticalPadding
+        let width = closedNotchSize.width + closedHitAreaHorizontalPadding
         let x = profile.frame.midX - width / 2 + clearanceOffset
-        let y = profile.frame.maxY - height
+        let y = profile.frame.maxY - topOffset(for: mode) - closedHeight - closedHitAreaVerticalPadding / 2
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
