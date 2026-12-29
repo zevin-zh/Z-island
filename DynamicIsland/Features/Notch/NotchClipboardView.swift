@@ -73,16 +73,7 @@ struct NotchClipboardView: View {
                     }
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(sections.pinned) { item in
-                                row(for: item, isPinned: true)
-                            }
-                            ForEach(sections.regular) { item in
-                                row(for: item, isPinned: false)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+                        listContent(for: sections)
                     }
                     // 列表得让开标题行，否则行会滑到 chip 下面。
                     .padding(.top, headerHeight)
@@ -361,35 +352,76 @@ struct NotchClipboardView: View {
             .offset(y: Self.emptyStateVerticalOffset)
     }
 
-    @ViewBuilder
-    private func row(for item: ClipboardItem, isPinned: Bool) -> some View {
-        ClipboardListRow(
-            item: item,
-            isHovered: hoveredItemId == item.id,
-            justCopied: justCopiedId == item.id,
-            isPinned: isPinned,
-            onCopy: { copy(item) },
-            onTogglePin: { clipboardManager.togglePin(for: item) },
-            onDelete: { clipboardManager.deleteItem(item) }
-        )
-        .contentShape(Rectangle())
-        .clipboardDraggable(item)
-        .onHover { hovering in
-            // Only clear on exit if the id still refers to this row:
-            // entering the next row can fire `true` before this row's
-            // `false`, and an unconditional nil would wipe that entry.
-            if hovering { hoveredItemId = item.id }
-            else if hoveredItemId == item.id { hoveredItemId = nil }
-        }
-        .onTapGesture { copy(item) }
-        .contextMenu {
-            Button { copy(item) } label: { Text("Copy") }
-            Button { clipboardManager.togglePin(for: item) } label: {
-                Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))
+    private func listContent(for sections: ClipboardListFilter.Sections) -> some View {
+        let pinned = sections.pinned
+        let regular = sections.regular
+        return LazyVStack(spacing: 0) {
+            if !pinned.isEmpty {
+                ForEach(Array(pinned.enumerated()), id: \.element.id) { index, item in
+                    row(for: item, isPinned: true, isLast: index == pinned.count - 1 && regular.isEmpty)
+                }
             }
-            Divider()
-            Button(role: .destructive) { clipboardManager.deleteItem(item) } label: {
-                Text("Delete")
+            if !pinned.isEmpty && !regular.isEmpty {
+                sectionDivider
+            }
+            if !regular.isEmpty {
+                ForEach(Array(regular.enumerated()), id: \.element.id) { index, item in
+                    row(for: item, isPinned: false, isLast: index == regular.count - 1)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private var sectionDivider: some View {
+        Color.white.opacity(0.12)
+            .frame(height: 0.5)
+            .padding(.vertical, 4)
+            .padding(.leading, 46)
+    }
+
+    private var rowDivider: some View {
+        Color.white.opacity(0.08)
+            .frame(height: 0.5)
+            .padding(.leading, 46)
+    }
+
+
+    @ViewBuilder
+    private func row(for item: ClipboardItem, isPinned: Bool, isLast: Bool) -> some View {
+        VStack(spacing: 0) {
+            ClipboardListRow(
+                item: item,
+                isHovered: hoveredItemId == item.id,
+                justCopied: justCopiedId == item.id,
+                isPinned: isPinned,
+                onCopy: { copy(item) },
+                onTogglePin: { clipboardManager.togglePin(for: item) },
+                onDelete: { clipboardManager.deleteItem(item) }
+            )
+            .contentShape(Rectangle())
+            .clipboardDraggable(item)
+            .onHover { hovering in
+                // Only clear on exit if the id still refers to this row:
+                // entering the next row can fire `true` before this row's
+                // `false`, and an unconditional nil would wipe that entry.
+                if hovering { hoveredItemId = item.id }
+                else if hoveredItemId == item.id { hoveredItemId = nil }
+            }
+            .onTapGesture { copy(item) }
+            .contextMenu {
+                Button { copy(item) } label: { Text("Copy") }
+                Button { clipboardManager.togglePin(for: item) } label: {
+                    Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))
+                }
+                Divider()
+                Button(role: .destructive) { clipboardManager.deleteItem(item) } label: {
+                    Text("Delete")
+                }
+            }
+            if !isLast {
+                rowDivider
             }
         }
     }
@@ -433,7 +465,7 @@ struct ClipboardListRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 thumbnail
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.preview)
@@ -441,79 +473,48 @@ struct ClipboardListRow: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .multilineTextAlignment(.leading)
-                    HStack(spacing: 6) {
-                        Text(item.type.displayName)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Spacer(minLength: 4)
-                        Text(timeAgoString(from: item.timestamp))
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.45))
-                    }
+                    metaLine
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(Rectangle())
-            // Keep the text/thumbnail group as one VoiceOver stop (double-tap = copy),
-            // leaving the sibling Pin and Delete buttons individually reachable.
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text("\(item.type.displayName): \(item.preview)"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onCopy() }
 
             HStack(spacing: 4) {
-                Button(action: onTogglePin) {
-                    Image(systemName: isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isPinned ? Color.yellow : Color.white.opacity(0.75))
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(pinActionTitle)
-                .accessibilityLabel(Text(pinActionTitle))
-                .accessibilityAddTraits(isPinned ? [.isButton, .isSelected] : .isButton)
-
-                Button(action: onDelete) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.white.opacity(0.85), Color.white.opacity(0.14))
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Delete")
-                .accessibilityLabel(Text("Delete"))
+                ClipboardActionButton(
+                    icon: isPinned ? "pin.fill" : "pin",
+                    foreground: isPinned ? .yellow : Color.white.opacity(0.55),
+                    hoverForeground: isPinned ? .yellow : Color.white.opacity(0.85),
+                    helpText: pinActionTitle,
+                    isSelected: isPinned,
+                    action: onTogglePin
+                )
+                ClipboardActionButton(
+                    icon: "xmark",
+                    foreground: Color.white.opacity(0.55),
+                    hoverForeground: Color.white.opacity(0.85),
+                    helpText: "Delete",
+                    action: onDelete
+                )
             }
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(isHovered ? 0.12 : 0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(isPinned ? Color.yellow.opacity(0.35) : Color.blue.opacity(0.2), lineWidth: 1)
-                )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .center)
+        .background(rowBackground)
         .task(id: item.id) {
             guard item.type == .image else {
                 cachedImage = nil
                 return
             }
-            // 原图解码会按 4K 原始分辨率展开位图，只为了画一个 28pt 的方格。
-            // 这里在后台按固定像素上限直接解成缩略图（24pt 显示尺寸留有充足裁切余量），
-            // 读盘和解码也一并移出主线程。
             let item = self.item
             let decodeTask = Task.detached(priority: .userInitiated) { () -> NSImage? in
                 guard let data = item.getImageData() else { return nil }
                 guard !Task.isCancelled else { return nil }
                 return NSImage.downsampled(data: data, maxPixelSize: Self.thumbnailMaxPixelSize)
             }
-            // `.task(id:)` 被取消（行滑出屏幕 / 面板关了）时，detached 任务不会自动
-            // 跟着停；把取消信号转过去，进退都比读完再丢强。
             let image = await withTaskCancellationHandler {
                 await decodeTask.value
             } onCancel: {
@@ -521,6 +522,30 @@ struct ClipboardListRow: View {
             }
             guard !Task.isCancelled else { return }
             cachedImage = image
+        }
+    }
+
+    @ViewBuilder
+    private var metaLine: some View {
+        HStack(spacing: 6) {
+            Text(item.type.displayName)
+                .font(.system(size: 10.5))
+                .foregroundStyle(Color.white.opacity(0.5))
+            Spacer(minLength: 4)
+            Text(timeAgoString(from: item.timestamp))
+                .font(.system(size: 10.5))
+                .foregroundStyle(Color.white.opacity(0.4))
+        }
+    }
+
+    @ViewBuilder
+    private var rowBackground: some View {
+        if justCopied {
+            RoundedRectangle(cornerRadius: 6).fill(Color.green.opacity(0.10))
+        } else if isHovered {
+            RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.09))
+        } else {
+            Color.clear
         }
     }
 
@@ -538,8 +563,6 @@ struct ClipboardListRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
                 .overlay {
-                    // Copy confirmation for image cards (the icon cards swap to a checkmark;
-                    // image cards keep their thumbnail, so badge the checkmark on top).
                     if justCopied {
                         RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.5))
                         Image(systemName: "checkmark.circle.fill")
@@ -548,12 +571,14 @@ struct ClipboardListRow: View {
                     }
                 }
         } else {
-            Image(systemName: justCopied ? "checkmark.circle.fill" : item.type.icon)
-                .font(.system(size: 14))
-                .foregroundColor(justCopied ? .green : .blue)
-                .frame(width: 24, height: 24)
-                .background(Color.white.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            ZStack {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.white.opacity(0.08))
+                Image(systemName: justCopied ? "checkmark.circle.fill" : item.type.icon)
+                    .font(.system(size: 13))
+                    .foregroundColor(justCopied ? .green : Color.white.opacity(0.85))
+            }
+            .frame(width: 24, height: 24)
         }
     }
 
@@ -562,5 +587,46 @@ struct ClipboardListRow: View {
         if interval < 60 { return String(localized: "Just now") }
         if interval < 3600 { return String(localized: "\(Int(interval/60))m") }
         return String(localized: "\(Int(interval/3600))h")
+    }
+}
+
+
+private struct ClipboardActionButton: View {
+    let icon: String
+    let foreground: Color
+    let hoverForeground: Color
+    let helpText: LocalizedStringKey
+    let isSelected: Bool
+    let action: () -> Void
+
+
+    init(icon: String, foreground: Color, hoverForeground: Color, helpText: LocalizedStringKey, isSelected: Bool = false, action: @escaping () -> Void) {
+        self.icon = icon
+        self.foreground = foreground
+        self.hoverForeground = hoverForeground
+        self.helpText = helpText
+        self.isSelected = isSelected
+        self.action = action
+    }
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isHovering ? hoverForeground : foreground)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white.opacity(isHovering ? 0.10 : 0))
+                )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(helpText)
+        .accessibilityLabel(Text(helpText))
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
