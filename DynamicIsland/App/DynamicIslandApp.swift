@@ -50,9 +50,6 @@ struct DynamicNotchApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $showMenuBarIcon) {
 
-            AutoCollectDownloadsToggle()
-            HapticFeedbackToggle()
-            HoverPreviewExpansionToggle()
             ExternalDisplaySettingsMenu()
             ClipboardHistoryLimitMenu()
             Divider()
@@ -125,42 +122,6 @@ struct LaunchAtLoginToggle: View {
             // Re-sync with the system every time the menu opens, in case the
             // user toggled the login item from System Settings.
             sync()
-        }
-    }
-}
-
-/// 菜单里的下载目录自动收集开关：默认关闭，开启后监听 ~/Downloads。
-struct AutoCollectDownloadsToggle: View {
-    @Default(.autoCollectDownloadsToShelf) private var isEnabled
-
-    var body: some View {
-        Toggle(isOn: $isEnabled) {
-            Label("Auto-collect Downloads", systemImage: "arrow.down.circle")
-        }
-        .help("Automatically add new files from the Downloads folder to the shelf.")
-        .accessibilityLabel(Text("Auto-collect Downloads"))
-        .accessibilityHint(Text("Automatically add new files from the Downloads folder to the shelf."))
-    }
-}
-
-/// 触感反馈开关：设置页已移除后，菜单栏是用户可发现的入口。
-struct HapticFeedbackToggle: View {
-    @Default(.enableHaptics) private var isEnabled
-
-    var body: some View {
-        Toggle(isOn: $isEnabled) {
-            Label("Haptic Feedback", systemImage: "hand.tap")
-        }
-    }
-}
-
-/// 悬停微扩预览开关：开启时鼠标放上先小幅展开，0.5s 后再完全展开。
-struct HoverPreviewExpansionToggle: View {
-    @Default(.enableHoverPreviewExpansion) private var isEnabled
-
-    var body: some View {
-        Toggle(isOn: $isEnabled) {
-            Label("Hover Preview Expansion", systemImage: "arrow.up.left.and.right")
         }
     }
 }
