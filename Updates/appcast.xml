@@ -76,5 +76,42 @@ Z-island 是从 Atoll 精简出来的个人自用版本：只留刘海上的文�
             type="application/octet-stream"
             sparkle:edSignature="MxPvDgQYSdgsTIMvWTuhow065i7qP5pXKHEu5ry2XJ32IHcmv9yeJxlJnn+XWC/dbBaNh9YlG/gUwR4mwlFsBw==" />
     </item>
+    <item>
+        <title>1.2.0</title>
+        <pubDate>Sat, 02 Jan 2027 16:42:30 +0000</pubDate>
+        <sparkle:version>1998</sparkle:version>
+        <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
+        <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+        <description><![CDATA[
+### Added
+- 剪贴板历史支持搜索、置顶和历史数量设置；普通历史默认保留 50 条，置顶项不占用配额
+- 支持在非刘海屏与外接显示器上显示灵动岛，可选择非刘海屏样式和仅在悬停时显示
+- 刘海悬停时先微扩预览，再展开完整面板，并补充触感反馈
+
+### Changed
+- 剪贴板改为紧凑的全宽纵向列表，置顶与删除操作常驻行尾，展开面板内可完整显示至少三行
+- 展开面板统一为 540×184，移除默认 / 简约布局切换与旧宽度配置
+- 完善多显示器命中测试、收起态内容和外部显示器设置联动
+- 优化暂存架持久化，避免写入失败后丢失待保存快照
+
+### Fixed
+- 修复剪贴板搜索后分类数量不随筛选更新，以及输入搜索词时面板被悬停状态误关闭
+- 修复灵动岛顶部黑角、悬停微扩与完整展开的衔接和顶部白边
+- 修复收起态悬停触发范围过大，以及外接屏收起高度和命中区域异常
+
+### Removed
+- 移除音量 HUD 与音量键拦截（含音量反馈音效、原生 OSD 抑制）；亮度与键盘背光 HUD 保留
+
+---
+
+> 未签名（ad-hoc）构建，首次打开需右键 → 打开，或执行
+> `xattr -dr com.apple.quarantine /Applications/Z-island.app`
+]]></description>
+        <enclosure
+            url="https://github.com/zevin-zh/Z-island/releases/download/v1.2.0/Z-island-1.2.0.dmg"
+            length="7493337"
+            type="application/octet-stream"
+            sparkle:edSignature="hEzF3GrsLK/F05yrPC1TdGgte7owL19pD/IxlCw03Uk9uHdGTlcRzbf+JKKvXI0HJE8E/8bknHSW91UnWNXXAQ==" />
+    </item>
     </channel>
 </rss>
