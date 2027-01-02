@@ -28,19 +28,8 @@ import ApplicationServices
 #endif
 
 private let NX_SYSDEFINED_EVENT_TYPE: UInt32 = 14
-private let NX_KEYTYPE_SOUND_UP: Int32 = 0
-private let NX_KEYTYPE_SOUND_DOWN: Int32 = 1
 private let NX_KEYTYPE_BRIGHTNESS_UP: Int32 = 2
 private let NX_KEYTYPE_BRIGHTNESS_DOWN: Int32 = 3
-private let NX_KEYTYPE_MUTE: Int32 = 7
-
-extension Notification.Name {
-    /// Posted when the media key tap comes up or goes away, so settings can
-    /// tell the user why their volume and brightness keys are behaving natively.
-    static let mediaKeyInterceptionAvailabilityDidChange = Notification.Name(
-        "MediaKeyInterceptionAvailabilityDidChange"
-    )
-}
 
 enum MediaKeyDirection {
     case up
@@ -53,12 +42,10 @@ enum MediaKeyStep {
 }
 
 struct MediaKeyConfiguration {
-    var interceptVolume: Bool
     var interceptBrightness: Bool
     var interceptCommandModifiedBrightness: Bool
 
     static let disabled = MediaKeyConfiguration(
-        interceptVolume: false,
         interceptBrightness: false,
         interceptCommandModifiedBrightness: false
     )
@@ -96,19 +83,11 @@ enum MediaKeyTapRetryPolicy {
 protocol MediaKeyInterceptorDelegate: AnyObject {
     func mediaKeyInterceptor(
         _ interceptor: MediaKeyInterceptor,
-        didReceiveVolumeCommand direction: MediaKeyDirection,
-        step: MediaKeyStep,
-        isRepeat: Bool,
-        modifiers: NSEvent.ModifierFlags
-    )
-    func mediaKeyInterceptor(
-        _ interceptor: MediaKeyInterceptor,
         didReceiveBrightnessCommand direction: MediaKeyDirection,
         step: MediaKeyStep,
         isRepeat: Bool,
         modifiers: NSEvent.ModifierFlags
     )
-    func mediaKeyInterceptorDidToggleMute(_ interceptor: MediaKeyInterceptor)
 }
 
 final class MediaKeyInterceptor {
@@ -118,20 +97,6 @@ final class MediaKeyInterceptor {
     var configuration: MediaKeyConfiguration = .disabled {
         didSet {
             updateTapState()
-        }
-    }
-
-    /// False while the event tap could not be created — almost always because
-    /// Accessibility has not been granted yet. The media keys then reach macOS
-    /// untouched, so the native HUD draws over this app's, and brightness gets
-    /// no HUD at all (it is only detected when this app drives the change).
-    private(set) var isInterceptionAvailable = false {
-        didSet {
-            guard isInterceptionAvailable != oldValue else { return }
-            NotificationCenter.default.post(
-                name: .mediaKeyInterceptionAvailabilityDidChange,
-                object: nil
-            )
         }
     }
 
@@ -149,8 +114,7 @@ final class MediaKeyInterceptor {
     private let eventTapLocations: [CGEventTapLocation] = [.cghidEventTap, .cgSessionEventTap]
 
     private var shouldEnableTap: Bool {
-        configuration.interceptVolume
-            || configuration.interceptBrightness
+        configuration.interceptBrightness
             || configuration.interceptCommandModifiedBrightness
     }
 
@@ -222,7 +186,6 @@ final class MediaKeyInterceptor {
             }
 #endif
             NSLog("❌ Failed to create media key event tap")
-            isInterceptionAvailable = false
             return false
         }
 
@@ -234,7 +197,6 @@ final class MediaKeyInterceptor {
         CGEvent.tapEnable(tap: tap, enable: true)
         isTapEnabled = true
         cancelTapRetry()
-        isInterceptionAvailable = true
         NSLog("✅ Media key event tap installed (HID)")
         return true
     }
@@ -292,9 +254,6 @@ final class MediaKeyInterceptor {
         guard installTap() else { return }
 
         updateTapState()
-        // This tap missed every key until now, and the native HUD has been
-        // drawing in its place — take the HUD back immediately.
-        SystemOSDManager.suppressNativeOSDNow()
     }
 
     private func cancelTapRetry() {
@@ -310,7 +269,6 @@ final class MediaKeyInterceptor {
             NotificationCenter.default.removeObserver(activationObserver)
             self.activationObserver = nil
         }
-        isInterceptionAvailable = false
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
@@ -353,7 +311,6 @@ final class MediaKeyInterceptor {
             if shouldEnableTap, let eventTap {
                 CGEvent.tapEnable(tap: eventTap, enable: true)
                 isTapEnabled = true
-                SystemOSDManager.suppressNativeOSDNow()
                 NSLog(
                     "Media key event tap was disabled by %@; re-enabled",
                     type == .tapDisabledByTimeout ? "timeout" : "user input"
@@ -386,18 +343,6 @@ final class MediaKeyInterceptor {
         }
 
         switch Int32(keyCode) {
-        case NX_KEYTYPE_SOUND_UP:
-            guard configuration.interceptVolume else { return Unmanaged.passUnretained(cgEvent) }
-            dispatchVolumeCommand(.up, step: step, isRepeat: isRepeat, modifiers: modifiers)
-            return nil
-        case NX_KEYTYPE_SOUND_DOWN:
-            guard configuration.interceptVolume else { return Unmanaged.passUnretained(cgEvent) }
-            dispatchVolumeCommand(.down, step: step, isRepeat: isRepeat, modifiers: modifiers)
-            return nil
-        case NX_KEYTYPE_MUTE:
-            guard configuration.interceptVolume else { return Unmanaged.passUnretained(cgEvent) }
-            dispatchMuteCommand()
-            return nil
         case NX_KEYTYPE_BRIGHTNESS_UP:
             guard shouldHandleBrightness(modifiers: modifiers) else { return Unmanaged.passUnretained(cgEvent) }
             dispatchBrightnessCommand(.up, step: step, isRepeat: isRepeat, modifiers: modifiers)
@@ -414,24 +359,6 @@ final class MediaKeyInterceptor {
     /// Keep all potentially blocking CoreAudio/CoreBrightness work outside the
     /// event-tap callback. A tap callback must return promptly or macOS disables
     /// it and the next media key falls through to the native OSD.
-    private func dispatchVolumeCommand(
-        _ direction: MediaKeyDirection,
-        step: MediaKeyStep,
-        isRepeat: Bool,
-        modifiers: NSEvent.ModifierFlags
-    ) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.delegate?.mediaKeyInterceptor(
-                self,
-                didReceiveVolumeCommand: direction,
-                step: step,
-                isRepeat: isRepeat,
-                modifiers: modifiers
-            )
-        }
-    }
-
     private func dispatchBrightnessCommand(
         _ direction: MediaKeyDirection,
         step: MediaKeyStep,
@@ -450,29 +377,37 @@ final class MediaKeyInterceptor {
         }
     }
 
-    private func dispatchMuteCommand() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.delegate?.mediaKeyInterceptorDidToggleMute(self)
+    static func interceptsBrightness(
+        isLocked: Bool,
+        configuration: MediaKeyConfiguration,
+        modifiers: NSEvent.ModifierFlags
+    ) -> Bool {
+        guard !isLocked else { return false }
+        if configuration.interceptBrightness {
+            return true
         }
+        return configuration.interceptCommandModifiedBrightness && modifiers.contains(.command)
     }
 
     private func shouldHandle(keyCode: Int32, modifiers: NSEvent.ModifierFlags) -> Bool {
         switch keyCode {
-        case NX_KEYTYPE_SOUND_UP, NX_KEYTYPE_SOUND_DOWN, NX_KEYTYPE_MUTE:
-            return configuration.interceptVolume
         case NX_KEYTYPE_BRIGHTNESS_UP, NX_KEYTYPE_BRIGHTNESS_DOWN:
-            return configuration.interceptBrightness || (configuration.interceptCommandModifiedBrightness && modifiers.contains(.command))
+            return Self.interceptsBrightness(
+                isLocked: LockScreenManager.isLockedSnapshot,
+                configuration: configuration,
+                modifiers: modifiers
+            )
         default:
             return false
         }
     }
 
     private func shouldHandleBrightness(modifiers: NSEvent.ModifierFlags) -> Bool {
-        if configuration.interceptBrightness {
-            return true
-        }
-        return configuration.interceptCommandModifiedBrightness && modifiers.contains(.command)
+        Self.interceptsBrightness(
+            isLocked: LockScreenManager.isLockedSnapshot,
+            configuration: configuration,
+            modifiers: modifiers
+        )
     }
 
     private func step(for event: NSEvent) -> MediaKeyStep {

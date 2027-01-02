@@ -41,7 +41,6 @@ struct NotchClipboardView: View {
     /// 分类筛选。写进 Defaults，岛收起再打开还停在原来的分类上。
     @Default(.clipboardCategory) private var category
 
-
     private var hasAnyItems: Bool {
         !clipboardManager.clipboardHistory.isEmpty || !clipboardManager.pinnedItems.isEmpty
     }
@@ -55,9 +54,6 @@ struct NotchClipboardView: View {
             category: category
         )
     }
-
-    /// 空状态靠上下等分居中（不额外加 padding）：实测加 36pt 反而会把中心
-    /// 往下顶 18pt，跟暂存架那条线错开。
 
     var body: some View {
         let sections = self.sections
@@ -85,7 +81,7 @@ struct NotchClipboardView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         }
         // alignment: .top 不能省：默认是居中，而两种状态的内容高度不一样（有 chip / 没 chip），
-        // 整体会被上下居中，未尾就是标题跟着上下飘几 pt。
+        // 整体会被上下居中，末尾就是标题跟着上下飘几 pt。
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onHover { updateSuppression(for: $0) }
         .onDisappear {
@@ -182,10 +178,7 @@ struct NotchClipboardView: View {
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 
-    /// 标题、分类 chip、清空按钮共处一行。
-    ///
-    /// 以前 chip 另起一行，内容区被压低 ~36pt，空状态就跟暂存架页对不齐了
-    /// （展开态整块只有 200pt）。并到一行以后内容区起点与暂存架一致。
+    /// 标题、分类 chip、清空按钮共处一行，内容区起点与暂存架一致。
     private var header: some View {
         let categoryCounts = ClipboardListFilter.categoryCounts(
             pinned: clipboardManager.pinnedItems,
@@ -236,7 +229,6 @@ struct NotchClipboardView: View {
         .padding(.top, 6)
         .padding(.bottom, 8)
     }
-
 
     private var searchField: some View {
         HStack(spacing: 4) {
@@ -294,7 +286,6 @@ struct NotchClipboardView: View {
         }
     }
 
-
     private func categoryChip(_ chip: ClipboardCategory, count: Int) -> some View {
         let isSelected = category == chip
         return Button {
@@ -322,10 +313,11 @@ struct NotchClipboardView: View {
         .accessibilityLabel(Text(chip.title))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
+
     /// 该分类下没有内容（历史里其实是有的）。
     ///
     /// 不给 minHeight：展开态高度固定 184pt，头部 + 分类条占 40pt，
-    /// 再要求 140pt 会把内容顶出窗口底部（上一个版本的「全部」按钮就被裁掉一半）。
+    /// 再要求 140pt 会把内容顶出窗口底部。
     /// 回到「全部」不需要额外按钮 —— 上面那排 chip 就在旁边。
     private var filteredEmptyState: some View {
         emptyStateContent(message: "No items in this category")
@@ -337,10 +329,8 @@ struct NotchClipboardView: View {
 
     /// 空状态的唯一实现：只一行字，不画图标。
     ///
-    /// 位置：标题行占掉顶部一块，肉眼要求的「居中」是居中在标题行下方剩下的空间里
-    /// （实测面板 0..210，标题内容到 85，目标中心 ~147）。
-    /// SwiftUI 给这个视图的高度比可见面板大，直接 `maxHeight: .infinity` 居中的话
-    /// 会落在 121 左右、贴着标题行，所以用 offset 补下去。
+    /// SwiftUI 给的视图高度比可见面板大，直接 `maxHeight: .infinity` 居中会贴着
+    /// 标题行，所以用 offset 挪到标题行下方剩余空间的视觉中心。
     private static let emptyStateVerticalOffset: CGFloat = 23
 
     private func emptyStateContent(message: LocalizedStringKey) -> some View {
@@ -387,8 +377,6 @@ struct NotchClipboardView: View {
             .padding(.leading, 46)
     }
 
-
-    @ViewBuilder
     private func row(for item: ClipboardItem, isPinned: Bool, isLast: Bool) -> some View {
         VStack(spacing: 0) {
             ClipboardListRow(
@@ -413,7 +401,7 @@ struct NotchClipboardView: View {
             .contextMenu {
                 Button { copy(item) } label: { Text("Copy") }
                 Button { clipboardManager.togglePin(for: item) } label: {
-                    Text(isPinned ? LocalizedStringKey("Unpin item") : LocalizedStringKey("Pin item"))
+                    Text(pinTitle(isPinned: isPinned))
                 }
                 Divider()
                 Button(role: .destructive) { clipboardManager.deleteItem(item) } label: {
@@ -425,7 +413,6 @@ struct NotchClipboardView: View {
             }
         }
     }
-
 
     private func copy(_ item: ClipboardItem) {
         clipboardManager.copyToClipboard(item)
@@ -503,7 +490,7 @@ struct ClipboardListRow: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .center)
-        .background(rowBackground)
+        .background(RoundedRectangle(cornerRadius: 6).fill(rowBackgroundColor))
         .task(id: item.id) {
             guard item.type == .image else {
                 cachedImage = nil
@@ -525,7 +512,6 @@ struct ClipboardListRow: View {
         }
     }
 
-    @ViewBuilder
     private var metaLine: some View {
         HStack(spacing: 6) {
             Text(item.type.displayName)
@@ -538,19 +524,14 @@ struct ClipboardListRow: View {
         }
     }
 
-    @ViewBuilder
-    private var rowBackground: some View {
-        if justCopied {
-            RoundedRectangle(cornerRadius: 6).fill(Color.green.opacity(0.10))
-        } else if isHovered {
-            RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.09))
-        } else {
-            Color.clear
-        }
+    private var rowBackgroundColor: Color {
+        if justCopied { return Color.green.opacity(0.10) }
+        if isHovered { return Color.white.opacity(0.09) }
+        return Color.clear
     }
 
     private var pinActionTitle: LocalizedStringKey {
-        isPinned ? "Unpin item" : "Pin item"
+        pinTitle(isPinned: isPinned)
     }
 
     @ViewBuilder
@@ -590,24 +571,17 @@ struct ClipboardListRow: View {
     }
 }
 
+private func pinTitle(isPinned: Bool) -> LocalizedStringKey {
+    isPinned ? "Unpin item" : "Pin item"
+}
 
 private struct ClipboardActionButton: View {
     let icon: String
     let foreground: Color
     let hoverForeground: Color
     let helpText: LocalizedStringKey
-    let isSelected: Bool
+    var isSelected: Bool = false
     let action: () -> Void
-
-
-    init(icon: String, foreground: Color, hoverForeground: Color, helpText: LocalizedStringKey, isSelected: Bool = false, action: @escaping () -> Void) {
-        self.icon = icon
-        self.foreground = foreground
-        self.hoverForeground = hoverForeground
-        self.helpText = helpText
-        self.isSelected = isSelected
-        self.action = action
-    }
 
     @State private var isHovering = false
 

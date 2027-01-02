@@ -41,7 +41,7 @@
 		B1C2D3E4F5A60718293A4B01 /* MediaKeyTapRetryPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5A60718293A4B02 /* MediaKeyTapRetryPolicyTests.swift */; };
 		C1A2B3C4D5E6F70819AB2C3D /* ClipboardHistoryPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F70819AB2C3E /* ClipboardHistoryPersistenceTests.swift */; };
 		E1A2B3C4D5E6F70819AB2C4F /* ClipboardSearchAndPinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A2B3C4D5E6F70819AB2C50 /* ClipboardSearchAndPinTests.swift */; };
-		D1A2B3C4D5E6F70819AB2C4D /* SystemHUDPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A2B3C4D5E6F70819AB2C4E /* SystemHUDPlacementTests.swift */; };
+		D1A2B3C4D5E6F70819AB2C4D /* MediaKeyLockPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A2B3C4D5E6F70819AB2C4E /* MediaKeyLockPolicyTests.swift */; };
 		F910B9C812C7AEFE2293F7D2 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 47C39E67B09152F6665ED683 /* Cocoa.framework */; };
 /* End PBXBuildFile section */
 
@@ -96,7 +96,7 @@
 		B1C2D3E4F5A60718293A4B02 /* MediaKeyTapRetryPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaKeyTapRetryPolicyTests.swift; sourceTree = "<group>"; };
 		C1A2B3C4D5E6F70819AB2C3E /* ClipboardHistoryPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardHistoryPersistenceTests.swift; sourceTree = "<group>"; };
 		E1A2B3C4D5E6F70819AB2C50 /* ClipboardSearchAndPinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardSearchAndPinTests.swift; sourceTree = "<group>"; };
-		D1A2B3C4D5E6F70819AB2C4E /* SystemHUDPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemHUDPlacementTests.swift; sourceTree = "<group>"; };
+		D1A2B3C4D5E6F70819AB2C4E /* MediaKeyLockPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaKeyLockPolicyTests.swift; sourceTree = "<group>"; };
 
 		F1A2B3C4D5E6F70819AB2C3E /* ShelfPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfPersistenceTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293B0011 /* UnifiedNotchLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedNotchLayoutTests.swift; sourceTree = "<group>"; };
@@ -199,7 +199,7 @@
 				A1B2C3D4E5F60718293A4E02 /* ListeningModeLogParsingTests.swift */,
 				C1A2B3C4D5E6F70819AB2C3E /* ClipboardHistoryPersistenceTests.swift */,
 				E1A2B3C4D5E6F70819AB2C50 /* ClipboardSearchAndPinTests.swift */,
-				D1A2B3C4D5E6F70819AB2C4E /* SystemHUDPlacementTests.swift */,
+				D1A2B3C4D5E6F70819AB2C4E /* MediaKeyLockPolicyTests.swift */,
 
 				F1A2B3C4D5E6F70819AB2C3E /* ShelfPersistenceTests.swift */,
 				A1B2C3D4E5F60718293B0011 /* UnifiedNotchLayoutTests.swift */,
@@ -451,7 +451,7 @@
 				A1B2C3D4E5F60718293A4E01 /* ListeningModeLogParsingTests.swift in Sources */,
 				C1A2B3C4D5E6F70819AB2C3D /* ClipboardHistoryPersistenceTests.swift in Sources */,
 				E1A2B3C4D5E6F70819AB2C4F /* ClipboardSearchAndPinTests.swift in Sources */,
-				D1A2B3C4D5E6F70819AB2C4D /* SystemHUDPlacementTests.swift in Sources */,
+				D1A2B3C4D5E6F70819AB2C4D /* MediaKeyLockPolicyTests.swift in Sources */,
 
 				F1A2B3C4D5E6F70819AB2C3D /* ShelfPersistenceTests.swift in Sources */,
 				A1B2C3D4E5F60718293B0012 /* UnifiedNotchLayoutTests.swift in Sources */,

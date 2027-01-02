@@ -49,7 +49,6 @@ struct DynamicNotchApp: App {
 
     var body: some Scene {
         MenuBarExtra(isInserted: $showMenuBarIcon) {
-
             ExternalDisplaySettingsMenu()
             ClipboardHistoryLimitMenu()
             Divider()
@@ -256,12 +255,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Guarantee the native OSD is usable after we exit: if we were
-        // suppressing it, OSDUIHelper is SIGSTOP-frozen and the async restore in
-        // enableSystemHUD() would not finish before the process dies. Resume it
-        // synchronously here so it is never left frozen. (See issue #568.)
-        SystemOSDManager.resumeOSDUIHelperForTermination()
-
         // 退出前先停掉下载目录监听，避免回调在进程收尾时再起任务。
         DownloadsAutoCollectService.shared.stopSynchronously()
 

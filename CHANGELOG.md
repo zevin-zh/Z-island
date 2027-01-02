@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- 移除音量 HUD 与音量键拦截（含音量反馈音效、原生 OSD 抑制）；亮度与键盘背光 HUD 保留
+
 ## [1.1.0] - 2026-12-23
 
 ### Changed

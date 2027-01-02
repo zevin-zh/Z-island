@@ -22,7 +22,6 @@ import SwiftUI
 
 enum SneakContentType: Equatable {
     case brightness
-    case volume
     case backlight
     case music
     case battery
@@ -30,25 +29,6 @@ enum SneakContentType: Equatable {
     case lockScreen
     case capsLock
 }
-
-extension SneakContentType {
-    static func == (lhs: SneakContentType, rhs: SneakContentType) -> Bool {
-        switch (lhs, rhs) {
-        case (.brightness, .brightness),
-             (.volume, .volume),
-             (.backlight, .backlight),
-             (.music, .music),
-             (.battery, .battery),
-             (.bluetoothAudio, .bluetoothAudio),
-             (.lockScreen, .lockScreen),
-             (.capsLock, .capsLock):
-            return true
-        default:
-            return false
-        }
-    }
-}
-
 
 struct sneakPeek {
     var show: Bool = false
@@ -83,8 +63,6 @@ class DynamicIslandViewCoordinator: ObservableObject {
     var pendingTabDirectionOverride: Bool?
     
     /// 面板打开时的默认页签。剪贴板管理器开着就进剪贴板，否则只能回暂存架。
-    /// 简约布局也带页签栏（见 NotchHeader），所以这里不再排除简约模式 —— 之前多了
-    /// 这个条件，开着简约布局的用户拿到的还是暂存架。
     static var defaultOpenView: NotchViews {
         Defaults[.enableClipboardManager] ? .clipboard : .shelf
     }

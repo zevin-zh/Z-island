@@ -530,13 +530,7 @@ extension Defaults.Keys {
         // MARK: Media playback
     static let enableSneakPeek = Key<Bool>("enableSneakPeek", default: false)
     static let sneakPeekStyles = Key<SneakPeekStyle>("sneakPeekStyles", default: .standard)
-    /// Whether the lock screen panel keeps a volume slider under the transport
-    /// row, rather than leaving volume behind the output button.
-    ///
-    /// Off by default and named after the setting it copies: iOS puts "Always
-    /// Show Volume Control" in Accessibility rather than showing the slider to
-    /// everybody, because a Lock Screen that is mostly artwork is the point for
-    /// most people and a permanent slider is a preference, not an improvement.
+    /// Whether the standard media controls are shown.
     static let showStandardMediaControls = Key<Bool>("showStandardMediaControls", default: true)
     // Enable lock screen media widget (shows the standalone panel when screen is locked)
     
@@ -595,7 +589,6 @@ extension Defaults.Keys {
     // MARK: Bluetooth Audio Devices
     static let showBluetoothDeviceConnections = Key<Bool>("showBluetoothDeviceConnections", default: true)
     static let useColorCodedBatteryDisplay = Key<Bool>("useColorCodedBatteryDisplay", default: true)
-    static let useColorCodedVolumeDisplay = Key<Bool>("useColorCodedVolumeDisplay", default: true)
     static let useSmoothColorGradient = Key<Bool>("useSmoothColorGradient", default: true)
     static let useCircularBluetoothBatteryIndicator = Key<Bool>("useCircularBluetoothBatteryIndicator", default: true)
     static let showBluetoothBatteryPercentageText = Key<Bool>("showBluetoothBatteryPercentageText", default: false)
@@ -619,29 +612,12 @@ extension Defaults.Keys {
     
     // MARK: System HUD Feature
     static let enableSystemHUD = Key<Bool>("enableSystemHUD", default: true)
-    static let enableVolumeHUD = Key<Bool>("enableVolumeHUD", default: true)
     static let enableBrightnessHUD = Key<Bool>("enableBrightnessHUD", default: true)
     static let enableKeyboardBacklightHUD = Key<Bool>("enableKeyboardBacklightHUD", default: true)
-    static let playVolumeChangeFeedback = Key<Bool>("playVolumeChangeFeedback", default: false)
 
     // Step sizes for hardware media keys (percent of full range, 1-25)
-    static let volumeStepPercent = Key<Int>("volumeStepPercent", default: 6)
-    static let volumeFineStepPercent = Key<Int>("volumeFineStepPercent", default: 2)
     static let brightnessStepPercent = Key<Int>("brightnessStepPercent", default: 6)
     static let brightnessFineStepPercent = Key<Int>("brightnessFineStepPercent", default: 2)
-    
-    // MARK: Custom OSD Window Feature
-    
-    // Vertical HUD Customization
-    
-    // Circular HUD Customization
-
-    // MARK: Third-Party DDC Integration
-
-    // Legacy keys retained for migration/backward compatibility
-    
-    
-    // MARK: Lock Screen Features
     
     // MARK: Caps Lock Indicator
     static let enableCapsLockIndicator = Key<Bool>("enableCapsLockIndicator", default: true)

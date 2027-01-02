@@ -102,7 +102,6 @@ struct InlineHUD: View {
     @Binding var gestureProgress: CGFloat
     
     @Default(.useColorCodedBatteryDisplay) var useColorCodedBatteryDisplay
-    @Default(.useColorCodedVolumeDisplay) var useColorCodedVolumeDisplay
     @Default(.useSmoothColorGradient) var useSmoothColorGradient
     @Default(.progressBarStyle) var progressBarStyle
     @Default(.showProgressPercentages) var showProgressPercentages
@@ -234,21 +233,6 @@ struct InlineHUD: View {
             HStack(spacing: 5) {
                 Group {
                     switch (type) {
-                        case .volume:
-                            if icon.isEmpty {
-                                // Show headphone icon if Bluetooth audio is connected, otherwise speaker
-                                let baseIcon = bluetoothManager.isBluetoothAudioConnected ? "headphones" : SpeakerSymbol(value)
-                                Image(systemName: baseIcon)
-                                    .contentTransition(.interpolate)
-                                    .symbolVariant(value > 0 ? .none : .slash)
-                                    .frame(width: 20, height: 15, alignment: .leading)
-                            } else {
-                                Image(systemName: icon)
-                                    .contentTransition(.interpolate)
-                                    .opacity(value.isZero ? 0.6 : 1)
-                                    .scaleEffect(value.isZero ? 0.85 : 1)
-                                    .frame(width: 20, height: 15, alignment: .leading)
-                            }
                         case .brightness:
                             Image(systemName: !icon.isEmpty ? icon : BrightnessSymbol(value))
                                 .contentTransition(.interpolate)
@@ -388,34 +372,10 @@ struct InlineHUD: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 } else {
-                    // Volume and brightness displays
-                    Group {
-                        if type == .volume {
-                            Group {
-                                if value.isZero {
-                                    Text("muted")
-                                        .font(.caption)
-                                        .fontWeight(.medium)
-                                        .foregroundStyle(.gray)
-                                        .lineLimit(1)
-                                        .allowsTightening(true)
-                                        .multilineTextAlignment(.trailing)
-                                        .contentTransition(.numericText())
-                                } else {
-                                    HStack(spacing: 6) {
-                                        DraggableProgressBar(value: $value, colorMode: .volume)
-                                        PercentageLabel(value: value, isVisible: showProgressPercentages)
-                                    }
-                                    .transition(.opacity.combined(with: .scale))
-                                }
-                            }
-                            .animation(Motion.respected(.smooth(duration: 0.2)), value: value.isZero)
-                        } else {
-                            HStack(spacing: 6) {
-                                DraggableProgressBar(value: $value)
-                                PercentageLabel(value: value, isVisible: showProgressPercentages)
-                            }
-                        }
+                    // Brightness and backlight displays
+                    HStack(spacing: 6) {
+                        DraggableProgressBar(value: $value)
+                        PercentageLabel(value: value, isVisible: showProgressPercentages)
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
@@ -446,7 +406,7 @@ struct InlineHUD: View {
 
         private var indicatorColor: Color {
             if useColorCoding {
-                return ColorCodedProgressBar.paletteColor(for: clampedValue, mode: .battery, smoothGradient: smoothGradient)
+                return ColorCodedProgressBar.paletteColor(for: clampedValue, smoothGradient: smoothGradient)
             }
             return .white
         }
@@ -480,7 +440,7 @@ struct InlineHUD: View {
 
         private var fillColor: Color {
             if useColorCoding {
-                return ColorCodedProgressBar.paletteColor(for: clampedValue, mode: .battery, smoothGradient: smoothGradient)
+                return ColorCodedProgressBar.paletteColor(for: clampedValue, smoothGradient: smoothGradient)
             }
             return .white
         }
@@ -500,21 +460,6 @@ struct InlineHUD: View {
         }
     }
 
-    func SpeakerSymbol(_ value: CGFloat) -> String {
-        switch(value) {
-            case 0:
-                return "speaker"
-            case 0...0.3:
-                return "speaker.wave.1"
-            case 0.3...0.8:
-                return "speaker.wave.2"
-            case 0.8...1:
-                return "speaker.wave.3"
-            default:
-                return "speaker.wave.2"
-        }
-    }
-    
     func BrightnessSymbol(_ value: CGFloat) -> String {
         switch(value) {
             case 0...0.6:
@@ -535,8 +480,6 @@ struct InlineHUD: View {
     
     func Type2Name(_ type: SneakContentType) -> String {
         switch(type) {
-            case .volume:
-                return String(localized: "Volume")
             case .brightness:
                 return String(localized: "Brightness")
             case .backlight:

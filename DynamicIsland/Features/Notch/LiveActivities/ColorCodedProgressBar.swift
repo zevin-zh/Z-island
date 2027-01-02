@@ -17,33 +17,15 @@
  */
 
 import SwiftUI
-import Defaults
-
-enum ColorCodingMode {
-    case volume
-    case battery
-    
-    func intensity(for value: CGFloat) -> CGFloat {
-        let clamped = min(max(value, 0), 1)
-        switch self {
-        case .volume:
-            return clamped
-        case .battery:
-            return 1 - clamped
-        }
-    }
-}
 
 struct ColorCodedProgressBar: View {
     let value: CGFloat  // 0.0 to 1.0
-    let mode: ColorCodingMode
     let width: CGFloat
     let height: CGFloat
     let smoothGradient: Bool  // If true: smooth gradient, if false: discrete colors
     
-    init(value: CGFloat, mode: ColorCodingMode = .battery, width: CGFloat = 100, height: CGFloat = 4, smoothGradient: Bool = true) {
+    init(value: CGFloat, width: CGFloat = 100, height: CGFloat = 4, smoothGradient: Bool = true) {
         self.value = min(max(value, 0), 1)  // Clamp between 0 and 1
-        self.mode = mode
         self.width = width
         self.height = height
         self.smoothGradient = smoothGradient
@@ -67,7 +49,7 @@ struct ColorCodedProgressBar: View {
     }
     
     private var fillStyle: AnyShapeStyle {
-        let intensity = mode.intensity(for: value)
+        let intensity = 1 - value
         if smoothGradient {
             return AnyShapeStyle(ColorCodedPalette.gradient(for: intensity))
         } else {
@@ -81,32 +63,23 @@ struct ColorCodedProgressBar: View {
 extension ColorCodedProgressBar {
     /// Creates a battery-style progress bar (green at high, red at low)
     static func battery(value: CGFloat, width: CGFloat = 100, height: CGFloat = 4, smoothGradient: Bool = true) -> some View {
-        ColorCodedProgressBar(value: value, mode: .battery, width: width, height: height, smoothGradient: smoothGradient)
+        ColorCodedProgressBar(value: value, width: width, height: height, smoothGradient: smoothGradient)
     }
-    
-    /// Creates a volume-style progress bar (red at high, green at low)
-    static func volume(value: CGFloat, width: CGFloat = 100, height: CGFloat = 4, smoothGradient: Bool = true) -> some View {
-        ColorCodedProgressBar(value: value, mode: .volume, width: width, height: height, smoothGradient: smoothGradient)
-    }
-
     /// Shared helper for other progress bar implementations that need the same palette.
-    static func shapeStyle(for value: CGFloat, mode: ColorCodingMode, smoothGradient: Bool) -> AnyShapeStyle {
-        let intensity = mode.intensity(for: min(max(value, 0), 1))
+    static func shapeStyle(for value: CGFloat, smoothGradient: Bool) -> AnyShapeStyle {
+        let intensity = 1 - min(max(value, 0), 1)
         if smoothGradient {
             return AnyShapeStyle(ColorCodedPalette.gradient(for: intensity))
         }
         return AnyShapeStyle(ColorCodedPalette.discreteColor(for: intensity))
     }
-
     /// Returns the palette color that matches the configured thresholds. Useful for non-linear indicators.
-    static func paletteColor(for value: CGFloat, mode: ColorCodingMode, smoothGradient: Bool) -> Color {
+    static func paletteColor(for value: CGFloat, smoothGradient: Bool) -> Color {
         let normalized = min(max(value, 0), 1)
-        let intensity = mode.intensity(for: normalized)
+        let intensity = 1 - normalized
         return ColorCodedPalette.color(for: intensity, smooth: smoothGradient)
     }
 }
-
-// MARK: - Palette Helpers
 
 // MARK: - Palette Helpers
 
@@ -182,21 +155,6 @@ enum ColorCodedPalette {
                     .frame(width: 50, alignment: .trailing)
                     .foregroundColor(.white)
                 ColorCodedProgressBar.battery(value: value, width: 200)
-            }
-        }
-    }
-    .padding()
-    .background(Color.black)
-}
-
-#Preview("Volume Mode (Reversed)") {
-    VStack(spacing: 20) {
-        ForEach([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], id: \.self) { value in
-            HStack {
-                Text("\(Int(value * 100))%")
-                    .frame(width: 50, alignment: .trailing)
-                    .foregroundColor(.white)
-                ColorCodedProgressBar.volume(value: value, width: 200)
             }
         }
     }

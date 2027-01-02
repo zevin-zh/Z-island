@@ -175,7 +175,7 @@ extension ContentView {
     }
 
     /// Whether the notch/island should hide off-screen when closed on a non-notch display.
-    /// Temporarily reveals the notch when a sneakPeek HUD (volume, brightness, music, etc.) is active.
+    /// Temporarily reveals the notch when a sneakPeek HUD (brightness, music, etc.) is active.
     var shouldHideUntilHover: Bool {
         ExternalDisplayLayout.shouldHideUntilHover(
             preferenceEnabled: hideNonNotchUntilHover,

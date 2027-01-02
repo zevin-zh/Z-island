@@ -42,19 +42,6 @@ struct SystemEventIndicatorModifier: View {
     var body: some View {
         HStack(spacing: 14) {
             switch (eventType) {
-                case .volume:
-                    if icon.isEmpty {
-                        Image(systemName: SpeakerSymbol(value))
-                            .contentTransition(.interpolate)
-                            .symbolVariant(value > 0 ? .none : .slash)
-                            .frame(width: 20, height: 15, alignment: .leading)
-                    } else {
-                        Image(systemName: icon)
-                            .contentTransition(.interpolate)
-                            .opacity(value.isZero ? 0.6 : 1)
-                            .scaleEffect(value.isZero ? 0.85 : 1)
-                            .frame(width: 20, height: 15, alignment: .leading)
-                    }
                 case .brightness:
                     Image(systemName: "sun.max.fill")
                         .contentTransition(.symbolEffect)
@@ -81,8 +68,6 @@ struct SystemEventIndicatorModifier: View {
                     EmptyView()
             }
             switch eventType {
-            case .volume:
-                VolumeProgressSection(value: $value, showPercentages: showProgressPercentages)
             case .brightness:
                 ProgressSection(value: $value, showPercentages: showProgressPercentages)
             case .backlight:
@@ -96,7 +81,7 @@ struct SystemEventIndicatorModifier: View {
                         .lineLimit(1)
                         .allowsTightening(true)
                 } else {
-                    ProgressSection(value: $value, showPercentages: showProgressPercentages, colorMode: .battery)
+                    ProgressSection(value: $value, showPercentages: showProgressPercentages, useBatteryColorCoding: true)
                 }
             default:
                 ProgressSection(value: $value, showPercentages: showProgressPercentages)
@@ -107,21 +92,6 @@ struct SystemEventIndicatorModifier: View {
         .imageScale(.large)
     }
     
-    func SpeakerSymbol(_ value: CGFloat) -> String {
-        switch(value) {
-            case 0:
-                return "speaker.slash"
-            case 0...0.3:
-                return "speaker.wave.1"
-            case 0.3...0.8:
-                return "speaker.wave.2"
-            case 0.8...1:
-                return "speaker.wave.3"
-            default:
-                return "speaker.wave.2"
-        }
-    }
-
     func BacklightSymbol(_ value: CGFloat) -> String {
         value >= 0.5 ? "light.max" : "light.min"
     }
@@ -130,36 +100,14 @@ struct SystemEventIndicatorModifier: View {
 struct ProgressSection: View {
     @Binding var value: CGFloat
     var showPercentages: Bool
-    var colorMode: ProgressColorMode? = nil
+    var useBatteryColorCoding: Bool = false
     
     var body: some View {
         HStack(spacing: 8) {
-            DraggableProgressBar(value: $value, colorMode: colorMode)
+            DraggableProgressBar(value: $value, useBatteryColorCoding: useBatteryColorCoding)
             PercentageLabel(value: value, isVisible: showPercentages)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct VolumeProgressSection: View {
-    @Binding var value: CGFloat
-    var showPercentages: Bool
-    
-    var body: some View {
-        Group {
-            if value.isZero {
-                Text("muted")
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.gray)
-                    .contentTransition(.numericText())
-            } else {
-                ProgressSection(value: $value, showPercentages: showPercentages, colorMode: .volume)
-                    .transition(.opacity.combined(with: .scale))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(Motion.respected(.smooth(duration: 0.2)), value: value.isZero)
     }
 }
 
@@ -192,30 +140,13 @@ struct PercentageLabel: View {
     }
 }
 
-enum ProgressColorMode {
-    case volume
-    case battery
-}
-
-private extension ProgressColorMode {
-    var colorCodingMode: ColorCodingMode {
-        switch self {
-        case .volume:
-            return .volume
-        case .battery:
-            return .battery
-        }
-    }
-}
-
 struct DraggableProgressBar: View {
     @EnvironmentObject var vm: DynamicIslandViewModel
     @Binding var value: CGFloat
-    var colorMode: ProgressColorMode? = nil
+    var useBatteryColorCoding: Bool = false
     
     @State private var isDragging = false
     @Default(.progressBarStyle) private var progressBarStyle
-    @Default(.useColorCodedVolumeDisplay) private var useColorCodedVolumeDisplay
     @Default(.useColorCodedBatteryDisplay) private var useColorCodedBatteryDisplay
     @Default(.useSmoothColorGradient) private var useSmoothColorGradient
     @Default(.systemEventIndicatorUseAccent) private var useAccentColor
@@ -277,9 +208,9 @@ struct DraggableProgressBar: View {
         }()
 
         return Group {
-            if shouldUseColorCoding, let mode = colorMode?.colorCodingMode {
+            if shouldUseColorCoding {
                 Capsule()
-                    .fill(ColorCodedProgressBar.shapeStyle(for: value, mode: mode, smoothGradient: useSmoothColorGradient))
+                    .fill(ColorCodedProgressBar.shapeStyle(for: value, smoothGradient: useSmoothColorGradient))
                     .frame(width: clampedWidth)
                     .shadow(color: shadowColor, radius: useShadow ? 8 : 0, x: 3)
             } else {
@@ -308,14 +239,7 @@ struct DraggableProgressBar: View {
     }
 
     private var shouldUseColorCoding: Bool {
-        guard let colorMode else { return false }
-        guard progressBarStyle != .segmented else { return false }
-        switch colorMode {
-        case .volume:
-            return useColorCodedVolumeDisplay
-        case .battery:
-            return useColorCodedBatteryDisplay
-        }
+        useBatteryColorCoding && useColorCodedBatteryDisplay && progressBarStyle != .segmented
     }
 }
 

@@ -22,7 +22,7 @@ import XCTest
 
 /// The media key tap cannot be created until Accessibility is granted, and
 /// granting it does not relaunch the app — so the retry schedule is the only
-/// thing standing between a denied prompt and volume keys that behave natively
+/// thing standing between a denied prompt and brightness keys that behave natively
 /// for the rest of the session.
 final class MediaKeyTapRetryPolicyTests: XCTestCase {
     /// The common case: permission arrives seconds after the prompt.

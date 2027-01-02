@@ -1953,8 +1953,6 @@ class BluetoothAudioManager: ObservableObject {
             0.0
         }
 
-        HUDSuppressionCoordinator.shared.suppressVolumeHUD(for: 1.5)
-
         Task { @MainActor in
             coordinator.toggleSneakPeek(
                 status: true,
@@ -2011,8 +2009,6 @@ class BluetoothAudioManager: ObservableObject {
         activeListeningModeEvent = event
 
         print("🎧 [BluetoothAudioManager] 🎚️ AirPods listening mode changed: \(event.mode.displayName)")
-
-        HUDSuppressionCoordinator.shared.suppressVolumeHUD(for: 1.5)
 
         Task { @MainActor in
             coordinator.toggleSneakPeek(
